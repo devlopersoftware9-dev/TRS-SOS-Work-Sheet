@@ -18,7 +18,7 @@ export const firebaseConfig = {
 // save ho jati hain. Baad mein Admin > Settings se sab change ho sakta hai.
 export const DEFAULT_SETTINGS = {
   schoolName: "The Royal School Gojra",
-  subtitle: "Scheme of Studies (SOS)",
+  subtitle: "",
   sessions: [{ name: "2026-27", hidden: false }],
   classes: ["Playgroup", "Nursery", "Prep", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"]
     .map(name => ({ name, hidden: false })),

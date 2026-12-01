@@ -266,8 +266,6 @@ function renderEditor(keepScroll) {
   st.renderedStatus = b.status;
   const y = window.scrollY;
   const editable = canEdit();
-  const dateCol = s.columns.find(c => c.key === "date");
-  const showDate = dateCol?.show;
   const cols = textCols();
   const open = JSON.parse(sessionStorage.getItem("open_" + st.batchId) || "null") || [1];
 
@@ -282,7 +280,6 @@ function renderEditor(keepScroll) {
         <div class="unit ${any ? "filled" : ""}" data-unit="${key}">
           <div class="unit-head">
             <span class="unit-no">Unit ${u}</span>
-            ${showDate ? `<label class="date-in"><span>${esc(dateCol.label)}</span><input type="date" data-path="rows.${key}.date" value="${esc(getVal(`rows.${key}.date`))}" ${editable ? "" : "disabled"}></label>` : ""}
           </div>
           <div class="unit-fields cols-${Math.min(cols.length, 3)}">
             ${cols.map(c => `
@@ -321,6 +318,7 @@ function renderEditor(keepScroll) {
         ${b.teacherName ? `<span class="chip"><b>Teacher</b> ${esc(b.teacherName)}</span>` : ""}
       </div>
       ${!editable ? `<div class="notice">${b.status === "locked" ? "Ye SOS approve/lock ho chuki hai. Changes ke liye Coordinator ya Admin se unlock karwayein." : "Submit hone ke baad changes ki ijazat nahi hai."}</div>` : ""}
+      <p class="hint">Day &amp; Date print nikalne ke baad haath se likhein.</p>
       <div class="ed-tools">
         <button class="btn ghost sm" id="expandAll">Expand all</button>
         <button class="btn ghost sm" id="collapseAll">Collapse all</button>
@@ -374,7 +372,6 @@ function bindEditor() {
       refreshUnitState(el.closest(".unit"));
     }
   });
-  v.addEventListener("change", e => { if (e.target.type === "date") flushSave(); });
   v.addEventListener("focusout", e => { if (e.target.matches("textarea,input")) scheduleSave(150); });
   $$("textarea", v).forEach(autoGrow);
 
@@ -599,8 +596,10 @@ function openPreview(b) {
     </div>
     <div class="pv-wrap"><div class="pv-scale" id="pvScale">${html}</div></div>`, c => {
     c.classList.add("wide");
-    const draw = () => {
+    const draw = async () => {
       const opts = { printEmptyRows: $("#pvEmpty").checked };
+      try { await Promise.all([document.fonts.load('700 20px "SOS Serif"'), document.fonts.load('400 12px "SOS Sans"'), document.fonts.load('700 12px "SOS Sans"')]); await document.fonts.ready; } catch {}
+      if (!$("#pvScale")) return;
       $("#pvScale").innerHTML = renderSheet(b, st.settings, opts);
       fitSheet($("#pvScale .a4"));
       scalePreview();
@@ -673,7 +672,6 @@ function renderSettings() {
       <div class="card stack">
         <div class="grid-2">
           <label>School Name (print par sab se upar)<input data-k="schoolName" value="${esc(s.schoolName)}"></label>
-          <label>Sub Heading<input data-k="subtitle" value="${esc(s.subtitle)}"></label>
           <label>Weeks per month<input type="number" min="1" max="6" data-k="weeks" value="${s.weeks}"></label>
           <label>Units per week<input type="number" min="1" max="12" data-k="unitsPerWeek" value="${s.unitsPerWeek}"></label>
         </div>
