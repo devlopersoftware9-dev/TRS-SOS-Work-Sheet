@@ -244,6 +244,19 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .pv-wrap .a4 { box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
 
 .upd-bar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 80; background: #1b2333; color: #fff; padding: .55rem .6rem .55rem 1rem; border-radius: 12px; display: flex; gap: .8rem; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.25); font-size: .9rem; max-width: 94vw; }
+.voice { position: fixed; right: 14px; bottom: calc(80px + var(--safe-b)); z-index: 40; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 92vw; }
+.voice[hidden] { display: none; }
+.voice-mic { display: flex; align-items: center; gap: .45rem; border: 0; border-radius: 99px; padding: .6rem 1rem; font: inherit; font-weight: 600; background: var(--navy); color: #fff; box-shadow: 0 6px 20px rgba(20,40,75,.3); cursor: pointer; min-height: 44px; }
+.voice-mic::before { content: "🎤"; }
+.voice-mic .dot { display: none; width: 9px; height: 9px; border-radius: 50%; background: #ff4d4d; }
+.voice.on .voice-mic { background: #c93636; }
+.voice.on .voice-mic .dot { display: inline-block; animation: vpulse 1s infinite; }
+@keyframes vpulse { 50% { opacity: .2; } }
+.voice-lang { display: flex; background: #fff; border-radius: 99px; box-shadow: 0 4px 14px rgba(20,40,75,.18); overflow: hidden; }
+.voice-lang button { border: 0; background: none; padding: .55rem .8rem; font: inherit; font-size: .85rem; cursor: pointer; color: #39445a; min-height: 40px; }
+.voice-lang button.on { background: var(--primary); color: #fff; }
+.voice-live { flex-basis: 100%; text-align: right; background: rgba(27,35,51,.9); color: #fff; border-radius: 10px; padding: .4rem .7rem; font-size: .85rem; }
+@media print { .voice { display: none !important; } }
 .toast {
   position: fixed; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
   background: #1b2333; color: #fff; padding: .65rem 1.1rem; border-radius: 10px; font-size: .9rem;

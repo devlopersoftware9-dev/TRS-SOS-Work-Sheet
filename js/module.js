@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.8.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.8.0";
+import * as S from "./store.js?v=1.9.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.9.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -275,7 +275,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.8.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.9.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,

@@ -1,8 +1,9 @@
-import * as S from "./store.js?v=1.8.0";
-import { APP_VERSION } from "./version.js?v=1.8.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.8.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.8.0";
-import { initModules } from "./module.js?v=1.8.0";
+import * as S from "./store.js?v=1.9.0";
+import { APP_VERSION } from "./version.js?v=1.9.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.9.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.9.0";
+import { initModules } from "./module.js?v=1.9.0";
+import { initVoice } from "./voice.js?v=1.9.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -85,6 +86,8 @@ setInterval(checkForUpdate, 5 * 60 * 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
 
 // ------------------------------------------------------------------ boot
+initVoice({ toast });
+
 (async function boot() {
   const mode = await S.init();
   $("#demoBanner").hidden = mode !== "local";
