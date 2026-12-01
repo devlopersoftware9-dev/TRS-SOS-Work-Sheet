@@ -1,9 +1,10 @@
-import * as S from "./store.js?v=1.10.0";
-import { APP_VERSION } from "./version.js?v=1.10.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.10.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.10.0";
-import { initModules } from "./module.js?v=1.10.0";
-import { initVoice } from "./voice.js?v=1.10.0";
+import * as S from "./store.js?v=1.11.0";
+import { APP_VERSION } from "./version.js?v=1.11.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.11.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.11.0";
+import { initModules } from "./module.js?v=1.11.0";
+import { initWorksheets } from "./ws.js?v=1.11.0";
+import { initVoice } from "./voice.js?v=1.11.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -64,6 +65,17 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
 // ------------------------------------------------------------------ class modules
 let _M = null;
 const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible }));
+let _W = null;
+const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible }));
+
+// Sections and their New / Saved tabs
+const SECTIONS = {
+  sos: { views: ["home", "list", "editor"], tabs: [["home", "＋ New SOS"], ["list", "Saved SOS"]] },
+  mod: { views: ["modules", "mlist", "meditor"], tabs: [["modules", "＋ New Module"], ["mlist", "Saved Modules"]] },
+  ws: { views: ["wnew", "wlist", "weditor"], tabs: [["wnew", "＋ New Worksheet"], ["wlist", "Saved Worksheets"]] },
+  settings: { views: ["settings"], tabs: [] }
+};
+const sectionOf = v => Object.keys(SECTIONS).find(k => SECTIONS[k].views.includes(v)) || "sos";
 
 // ------------------------------------------------------------------ update check
 // Browsers cache files; when a new version is published, offer a refresh.
@@ -124,6 +136,8 @@ function startApp() {
     } else if (st.view === "home") renderHome();
     else if (st.view === "modules") M().renderNew();
     else if (st.view === "mlist") M().renderList();
+    else if (st.view === "wnew") W().renderNew();
+    else if (st.view === "wlist") W().renderList();
   });
 }
 function cleanupWatchers() {
@@ -135,16 +149,22 @@ function cleanupWatchers() {
 $("#logoutBtn").onclick = async () => {
   if (Object.keys(st.dirty).length) await flushSave();
   await M().flush();
+  await W().flush();
   await S.signOut();
 };
+$("#subnav").addEventListener("click", async e => {
+  const b = e.target.closest("[data-view]"); if (!b) return;
+  go(b.dataset.view);
+});
 $("#nav").addEventListener("click", async e => {
   const b = e.target.closest("[data-view]"); if (!b) return;
   if (Object.keys(st.dirty).length) await flushSave();
   await M().flush();
+  await W().flush();
   go(b.dataset.view);
 });
 window.addEventListener("beforeunload", e => {
-  if (Object.keys(st.dirty).length || st.saving || (_M && _M.hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
+  if (Object.keys(st.dirty).length || st.saving || (_M && _M.hasUnsaved()) || (_W && _W.hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
 });
 
 function go(view) {
@@ -155,13 +175,17 @@ function go(view) {
   if (view !== "list" && st.unsubList) { st.unsubList(); st.unsubList = null; }
   if (view !== "settings" && st.unsubRoles) { st.unsubRoles(); st.unsubRoles = null; }
   if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.cleanup();
+  if (_W && view !== st.view && ["wnew", "wlist", "weditor"].includes(st.view)) _W.cleanup();
   st.view = view;
-  $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-  if (view !== "editor" && view !== "meditor") history.replaceState(null, "", "#" + view);
+  const sec = sectionOf(view);
+  $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.sec === sec));
+  const sub = $("#subnav"), tabs = SECTIONS[sec].tabs, inEditor = ["editor", "meditor", "weditor"].includes(view);
+  sub.hidden = !tabs.length || inEditor;
+  sub.innerHTML = tabs.map(([v, l]) => `<button data-view="${v}" class="${v === view ? "on" : ""}">${l}</button>`).join("");
+  if (!inEditor) history.replaceState(null, "", "#" + view);
   document.body.dataset.view = view;
-  $$(".nav-btn").forEach(b => { if (view === "meditor" && b.dataset.view === "mlist") b.classList.add("active"); });
   window.scrollTo(0, 0);
-  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList() })[view]?.();
+  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList(), wnew: () => W().renderNew(), wlist: () => W().renderList() })[view]?.();
 }
 
 // ------------------------------------------------------------------ login
@@ -720,7 +744,7 @@ function renderSettings() {
       <button class="btn primary" id="saveSet">Save Settings</button>
     </div>
     <div class="tabs" id="tabs">
-      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["module", "Class Module"], ["users", "Users"], ["backup", "Backup"]]
+      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["module", "Class Module"], ["worksheet", "Worksheet"], ["users", "Users"], ["backup", "Backup"]]
         .map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tabBody"></div>
@@ -847,6 +871,19 @@ function renderSettings() {
         </div>
       </div>`;
     }
+    if (t === "worksheet") {
+      const w = s.worksheet = s.worksheet || { showDate: false, showRoll: false, defaultLayout: "landscape" };
+      body.innerHTML = `
+      <div class="card stack">
+        <h3>Worksheet header &amp; layout</h3>
+        <p class="muted">The top of every worksheet shows the school name, Total Marks, Class, Subject and a Name line.</p>
+        <label class="tgl"><input type="checkbox" data-wk="showRoll" ${w.showRoll ? "checked" : ""}> Add a Roll No. line</label>
+        <label class="tgl"><input type="checkbox" data-wk="showDate" ${w.showDate ? "checked" : ""}> Add a Date line</label>
+        <label>Default page layout for new worksheets<select data-wk="defaultLayout">
+          <option value="landscape" ${w.defaultLayout !== "portrait" ? "selected" : ""}>A4 landscape, 2 columns</option>
+          <option value="portrait" ${w.defaultLayout === "portrait" ? "selected" : ""}>A4 portrait, 1 column</option></select></label>
+      </div>`;
+    }
     if (t === "backup") body.innerHTML = `
       <div class="grid-2 top">
         <div class="card stack">
@@ -890,9 +927,9 @@ function renderSettings() {
           <p class="hint">Click ✕ to remove a user's access immediately. If someone forgets their password, remove them and create a new username.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
-            <tr><td>Sees only own SOS & modules</td><td>✓</td><td>—</td><td>—</td></tr>
-            <tr><td>Sees everyone's SOS & modules</td><td>—</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Create / edit SOS & modules</td><td>Own only</td><td>—</td><td>✓</td></tr>
+            <tr><td>Sees only own SOS, modules & worksheets</td><td>✓</td><td>—</td><td>—</td></tr>
+            <tr><td>Sees everyone's work</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Create / edit SOS, modules & worksheets</td><td>Own only</td><td>—</td><td>✓</td></tr>
             <tr><td>Print</td><td>✓</td><td>✓</td><td>✓</td></tr>
             <tr><td>Edit other teachers' work</td><td>—</td><td>—</td><td>✓</td></tr>
             <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
@@ -989,6 +1026,7 @@ function renderSettings() {
         s.signatures.push({ label: v, show: true }); markUnsaved(); draw(t);
       };
     }
+    $$("[data-wk]", body).forEach(el => el.addEventListener(el.type === "checkbox" ? "change" : "input", () => { s.worksheet[el.dataset.wk] = el.type === "checkbox" ? el.checked : el.value; markUnsaved(); }));
     $$("[data-mk]", body).forEach(el => el.addEventListener("input", () => { s[el.dataset.mk] = el.value; markUnsaved(); }));
     $$("[data-mc]", body).forEach(el => el.addEventListener("input", () => { s.moduleCover[el.dataset.mc] = el.value; markUnsaved(); }));
     $$("[data-card]", body).forEach(el => el.addEventListener("input", () => { s.moduleCover.cards[+el.dataset.card][el.dataset.ck] = el.value; markUnsaved(); }));

@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.10.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.11.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -11,6 +11,9 @@ const clone = o => JSON.parse(JSON.stringify(o));
 
 export function slug(s) {
   return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+export function newId(prefix = "w") {
+  return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 export function batchId(m) {
   return [m.session, m.month, m.cls, m.subject].map(slug).join("__");
@@ -110,7 +113,7 @@ export async function signOut() {
 
 // ---------------------------------------------------------------- local db helpers
 const LKEY = "sos_db_v1";
-const ldb = () => JSON.parse(localStorage.getItem(LKEY) || '{"settings":null,"sos":{},"modules":{},"roles":{}}');
+const ldb = () => JSON.parse(localStorage.getItem(LKEY) || '{"settings":null,"sos":{},"modules":{},"worksheets":{},"roles":{}}');
 const lsave = d => { localStorage.setItem(LKEY, JSON.stringify(d)); localListeners.forEach(f => f()); };
 const localListeners = new Set();
 window.addEventListener("storage", e => { if (e.key === LKEY) localListeners.forEach(f => f()); });
@@ -180,7 +183,7 @@ export async function ensureBatch(id, meta, coll) {
     createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
     teacherName: currentUser?.role === "teacher" ? (currentUser?.name || "") : ""
   };
-  const init = coll === "sos" ? { rows: {} } : { lessons: {} };
+  const init = coll === "sos" ? { rows: {} } : coll === "worksheets" ? { questions: {} } : { lessons: {} };
   if (mode === "firebase") {
     const { F, db } = fb;
     const ref = F.doc(db, coll, id);
@@ -265,11 +268,12 @@ export function watchBatches(session, cb, ownerUid, coll) {
 // (works on the free Firebase plan; each image is kept well under 1 MB).
 const imgCache = new Map();
 const IKEY = "sos_img_v1";
-export async function putImage(modId, dataUrl, info = {}) {
+// coll: "modules" (default) or "worksheets"
+export async function putImage(modId, dataUrl, info = {}, coll = "modules") {
   const imgId = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   if (mode === "firebase") {
     const { F, db } = fb;
-    await F.setDoc(F.doc(db, "modules", modId, "images", imgId), {
+    await F.setDoc(F.doc(db, coll, modId, "images", imgId), {
       data: dataUrl, w: info.w || 0, h: info.h || 0,
       createdBy: currentUser?.uid || "", createdAt: F.serverTimestamp()
     });
@@ -282,14 +286,14 @@ export async function putImage(modId, dataUrl, info = {}) {
   imgCache.set(modId + "/" + imgId, dataUrl);
   return imgId;
 }
-export async function getImage(modId, imgId) {
+export async function getImage(modId, imgId, coll = "modules") {
   const key = modId + "/" + imgId;
   if (imgCache.has(key)) return imgCache.get(key);
   let url = "";
   if (mode === "firebase") {
     const { F, db } = fb;
     try {
-      const snap = await F.getDoc(F.doc(db, "modules", modId, "images", imgId));
+      const snap = await F.getDoc(F.doc(db, coll, modId, "images", imgId));
       url = snap.exists() ? snap.data().data : "";
     } catch (e) { console.warn(e); }
   } else {

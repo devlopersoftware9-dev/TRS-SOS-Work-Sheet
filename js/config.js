@@ -76,6 +76,8 @@ export const DEFAULT_SETTINGS = {
     { key: "diaryCw", label: "Diary: CW", type: "text", show: true, builtin: true },
     { key: "diaryHw", label: "Diary: HW", type: "text", show: true, builtin: true }
   ],
+  // ---------------- Worksheets
+  worksheet: { showDate: false, showRoll: false, defaultLayout: "landscape" },
   printTeacherName: true,
   printEmptyRows: true,
   teacherCanEditSubmitted: true

@@ -13,12 +13,12 @@
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
-  <link rel="modulepreload" href="js/store.js?v=1.10.0">
-  <link rel="modulepreload" href="js/config.js?v=1.10.0">
+  <link rel="modulepreload" href="js/store.js?v=1.11.0">
+  <link rel="modulepreload" href="js/config.js?v=1.11.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="css/style.css?v=1.10.0">
+  <link rel="stylesheet" href="css/style.css?v=1.11.0">
 </head>
 <body>
   <div id="app">
@@ -31,17 +31,18 @@
         </div>
       </div>
       <nav class="nav" id="nav">
-        <button data-view="home" class="nav-btn"><span class="ic">＋</span><span>New SOS</span></button>
-        <button data-view="list" class="nav-btn"><span class="ic">▤</span><span>Saved SOS</span></button>
-        <button data-view="modules" class="nav-btn"><span class="ic">＋</span><span>New Module</span></button>
-        <button data-view="mlist" class="nav-btn"><span class="ic">▦</span><span>Saved Modules</span></button>
-        <button data-view="settings" class="nav-btn staff-admin"><span class="ic">⚙</span><span>Settings</span></button>
+        <button data-view="home" data-sec="sos" class="nav-btn"><span class="ic">▤</span><span>SOS</span></button>
+        <button data-view="modules" data-sec="mod" class="nav-btn"><span class="ic">▦</span><span>Modules</span></button>
+        <button data-view="wnew" data-sec="ws" class="nav-btn"><span class="ic">✎</span><span>Worksheets</span></button>
+        <button data-view="settings" data-sec="settings" class="nav-btn staff-admin"><span class="ic">⚙</span><span>Settings</span></button>
       </nav>
       <div class="user">
         <span class="role-chip" id="roleChip">Teacher</span>
         <button class="btn ghost sm" id="logoutBtn" title="Logout">Logout</button>
       </div>
     </header>
+
+    <nav class="subnav" id="subnav" hidden></nav>
 
     <div class="demo-banner" id="demoBanner" hidden>
       <span><b>Demo mode:</b> data is saved only in this browser. Add your Firebase config in <b>js/config.js</b> to go online.</span>
@@ -55,6 +56,6 @@
   <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
   <div id="printRoot"></div>
 
-  <script type="module" src="js/app.js?v=1.10.0"></script>
+  <script type="module" src="js/app.js?v=1.11.0"></script>
 </body>
 </html>

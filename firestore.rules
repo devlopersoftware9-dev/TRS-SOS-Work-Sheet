@@ -1,6 +1,6 @@
 rules_version = '2';
 // Only users with a document in "roles" can read or write data.
-// Teachers see and edit only their own SOS sheets and class modules.
+// Teachers see and edit only their own SOS sheets, class modules and worksheets.
 // Coordinators can view and print everything. Admins can do everything.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -78,6 +78,38 @@ service cloud.firestore {
           && request.resource.data.data is string
           && request.resource.data.data.size() < 1000000;
         allow delete: if isAdmin() || (isMember() && ownsModule());
+      }
+    }
+
+    // Worksheets: each teacher sees and edits only their own
+    match /worksheets/{wsId} {
+      function isWsOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
+
+      allow get: if isStaff() || (isMember() && (resource == null || isWsOwner()));
+      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+
+      allow create: if isMember()
+        && request.resource.data.status == 'draft'
+        && request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isAdmin()
+        || (isMember()
+            && isWsOwner()
+            && request.resource.data.status in ['draft', 'submitted']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['questions', 'title', 'layout', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
+
+      allow delete: if isAdmin() || (isMember() && isWsOwner());
+
+      match /images/{imgId} {
+        function ownsWs() {
+          return get(/databases/$(database)/documents/worksheets/$(wsId)).data.createdBy == request.auth.uid;
+        }
+        allow read: if isStaff() || (isMember() && ownsWs());
+        allow create: if (isAdmin() || (isMember() && ownsWs()))
+          && request.resource.data.data is string
+          && request.resource.data.data.size() < 1000000;
+        allow delete: if isAdmin() || (isMember() && ownsWs());
       }
     }
   }

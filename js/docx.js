@@ -1,7 +1,7 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.10.0";
-import { sanitize } from "./richtext.js?v=1.10.0";
+import { zip } from "./xlsx.js?v=1.11.0";
+import { sanitize } from "./richtext.js?v=1.11.0";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
@@ -41,6 +41,7 @@ function para(runs, o = {}) {
     p += "</w:pBdr>";
   }
   if (o.shd) p += `<w:shd w:val="clear" w:color="auto" w:fill="${o.shd}"/>`;
+  if (o.tabs) p += o.tabs;
   p += `<w:spacing w:before="${o.before ?? 0}" w:after="${o.after ?? 100}" w:line="${o.line ?? 264}" w:lineRule="auto"/>`;
   if (o.ind) p += `<w:ind w:left="${o.ind}"${o.hanging ? ` w:hanging="${o.hanging}"` : ""}/>`;
   if (o.jc) p += `<w:jc w:val="${o.jc}"/>`;
@@ -303,4 +304,74 @@ export async function buildModuleDocx(d, s, getImage) {
     ...ctx.media.map(m => ({ name: "word/" + m.name, data: m.bytes }))
   ];
   return zip(files, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+}
+
+// ================================================================ worksheet (.docx)
+// A4 landscape with 2 columns (or portrait, 1 column), like the school's worksheet.
+export async function buildWorksheetDocx(d, s, getImage, h) {
+  const land = d.layout !== "portrait";
+  const pw = land ? 16838 : 11906, ph = land ? 11906 : 16838, mar = 720, gap = 720;
+  const colW = land ? Math.floor((pw - 2 * mar - gap) / 2) : pw - 2 * mar;
+  const ctx = new Ctx(getImage);
+  const tabR = (pos, leader) => `<w:tabs><w:tab w:val="right"${leader ? ` w:leader="${leader}"` : ""} w:pos="${pos}"/></w:tabs>`;
+  const tp = (runs, o = {}) => para(runs, { ...o, tabs: tabR(colW, o.leader) });
+  const TAB = "<w:r><w:tab/></w:r>";
+  const line = () => tp(TAB, { leader: "underscore", before: 160, after: 0 });
+  const total = h.totalMarks(d), wsSet = s.worksheet || {};
+  let out = "";
+  out += tp(run((s.schoolName || "").toUpperCase(), { b: true, sz: 22 }) + TAB + run("Total Marks ", { b: true }) + run("_______ /" + total), { after: 60 });
+  out += tp(run("CLASS ", { b: true }) + run(d.cls) + TAB + run("SUBJECT ", { b: true }) + run(d.subject + (d.title ? " · " + d.title : "")), { after: 60 });
+  out += tp(run("Name ", { b: true }) + TAB, { leader: "dot", after: 60 });
+  if (wsSet.showRoll) out += tp(run("Roll No. ", { b: true }) + TAB, { leader: "dot", after: 60 });
+  if (wsSet.showDate) out += tp(run("Date ", { b: true }) + TAB, { leader: "dot", after: 60 });
+  out += emptyP(60);
+  const qs = h.qSorted(d);
+  for (let qi = 0; qi < qs.length; qi++) {
+    const q = qs[qi], m = h.qMarks(q), items = q.items || [];
+    out += tp(run(`Q#${qi + 1}. ${q.title || ""}`, { b: true }) + (m && q.type !== "short" ? TAB + run("/" + m, { b: true }) : ""), { before: 140, after: 60, keepNext: true });
+    if (q.type === "mcq") items.forEach((it, i) => {
+      out += para(run(`${i + 1}. ${it.q || ""}`, { b: true }), { after: 20, keepNext: true });
+      out += para((it.opts || []).map((o, oi) => run(`${h.L[oi]}) ${o}`)).join(run("     ")), { after: 80 });
+    });
+    if (q.type === "blanks") items.forEach((it, i) => {
+      let t = String(it.q || ""); t = /_{2,}/.test(t) ? t.replace(/_{2,}/g, "______________") : t + " ______________";
+      out += para(run(`${i + 1}. `) + run(t), { after: 80 });
+    });
+    if (q.type === "tf") items.forEach((it, i) => { out += tp(run(`${i + 1}. ${it.q || ""}`) + TAB + run("T / F"), { after: 80 }); });
+    if (q.type === "match" && items.length) {
+      const order = h.matchOrder(items), w1 = 450, w2 = Math.floor((colW - 2 * w1) / 2);
+      const hdr = cell(emptyP(), { w: w1 }) + cell(para(run("Column A", { b: true }), { after: 0 }), { w: w2 }) + cell(emptyP(), { w: w1 }) + cell(para(run("Column B", { b: true }), { after: 0 }), { w: colW - 2 * w1 - w2 });
+      const rows = [hdr, ...items.map((it, i) => cell(para(run(`${i + 1}.`), { after: 0 }), { w: w1 }) + cell(para(run(it.a || ""), { after: 0 }), { w: w2 }) + cell(para(run(String.fromCharCode(97 + i) + ")"), { after: 0 }), { w: w1 }) + cell(para(run(order[i]?.t || ""), { after: 0 }), { w: colW - 2 * w1 - w2 }))];
+      out += table(rows, [w1, w2, w1, colW - 2 * w1 - w2], { bc: "999999" }) + emptyP(60);
+      out += para(run("Answers: ", { b: true }) + run(items.map((_, i) => `${i + 1} → ____`).join("    ")), { after: 80 });
+    }
+    if (q.type === "short") items.forEach((it, i) => {
+      out += tp(run(`${i + 1}. ${it.q || ""}`, { b: true }) + (+it.marks ? TAB + run("/" + it.marks, { b: true }) : ""), { after: 20, keepNext: true });
+      for (let k = 0; k < (+it.lines || 0); k++) out += line();
+      out += emptyP(100);
+    });
+    if (q.type === "picture" || q.type === "text") {
+      if (q.content) { const tmp = document.createElement("div"); tmp.innerHTML = sanitize(q.content); out += await blocks(ctx, tmp, colW); }
+      if (q.type === "picture") for (let k = 0; k < (+q.lines || 0); k++) out += line();
+    }
+  }
+  const sect = `<w:sectPr><w:pgSz w:w="${pw}" w:h="${ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${mar}" w:right="${mar}" w:bottom="${mar}" w:left="${mar}" w:header="360" w:footer="360" w:gutter="0"/><w:cols w:num="${land ? 2 : 1}" w:space="${gap}"/></w:sectPr>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document ${NS}><w:body>${out}${sect}</w:body></w:document>`;
+  const exts = [...new Set(ctx.media.map(m => m.ext))];
+  const ct = { jpg: "image/jpeg", png: "image/png", gif: "image/gif" };
+  return zip([
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map(e => `<Default Extension="${e}" ContentType="${ct[e]}"/>`).join("")}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>` },
+    { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>` },
+    { name: "word/document.xml", data: docXml },
+    { name: "word/styles.xml", data: STYLES },
+    { name: "word/numbering.xml", data: numberingXml(ctx) },
+    { name: "word/settings.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>` },
+    { name: "word/_rels/document.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdN" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/><Relationship Id="rIdSet" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>${ctx.media.map(m => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${m.name}"/>`).join("")}</Relationships>` },
+    ...ctx.media.map(m => ({ name: "word/" + m.name, data: m.bytes }))
+  ], "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 }

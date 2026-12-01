@@ -366,6 +366,80 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .m-diary { border: .8pt solid #1d4f6e; padding: 2.4mm 3.5mm; margin-top: 3mm; break-inside: avoid; page-break-inside: avoid; }
 .m-diary .m-h { color: #1d4f6e; margin-bottom: .8mm; }
 
+
+/* ---------- section sub-tabs (New / Saved) */
+.subnav { position: sticky; top: 56px; z-index: 12; display: flex; justify-content: center; gap: .4rem; padding: .55rem 1rem; background: #fff; border-bottom: 1px solid var(--line); }
+.subnav button { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: .45rem 1.1rem; font: inherit; font-weight: 600; font-size: .9rem; cursor: pointer; color: #39445a; min-height: 40px; }
+.subnav button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+
+/* ---------- worksheet editor */
+.ws-meta { margin-top: .6rem; }
+.total-chip { background: #fcefc7; }
+.ws-qtop { display: flex; gap: .7rem; flex-wrap: wrap; align-items: flex-end; }
+.ws-qtop .grow { flex: 1 1 260px; }
+.ws-qtop .w-num { width: 110px; }
+.ws-items { display: flex; flex-direction: column; gap: .6rem; }
+.ws-item { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .7rem; background: #fbfcfe; display: flex; flex-direction: column; gap: .45rem; }
+.ws-item-h { display: flex; gap: .45rem; align-items: center; }
+.ws-item-h input { flex: 1; }
+.ws-no { font-weight: 700; color: var(--navy); min-width: 1.6em; }
+.ws-opts-in { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; padding-left: 2em; }
+.ws-opt { flex-direction: row; align-items: center; gap: .35rem; font-weight: 600; }
+.ws-opt input { min-height: 38px; padding: .35rem .6rem; }
+.ws-opt-btns { display: flex; gap: .3rem; grid-column: 1 / -1; }
+.ws-ans { flex-direction: row; align-items: center; gap: .45rem; padding-left: 2em; font-size: .8rem; color: var(--muted); }
+.ws-ans input, .ws-ans select { width: auto; min-height: 34px; padding: .25rem .5rem; font-size: .88rem; }
+.ws-pair { flex-direction: row; align-items: center; }
+.ws-pair input { flex: 1; }
+.ws-arrow { color: var(--muted); }
+.ws-row2 { display: flex; gap: .7rem; padding-left: 2em; }
+.ws-row2 label { width: 130px; font-size: .8rem; }
+.ws-row2 input { min-height: 36px; padding: .3rem .5rem; }
+.qtype-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .6rem; }
+.qtype { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: .7rem .8rem; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: .2rem; }
+.qtype:hover { border-color: var(--primary); background: #f4f8ff; }
+.qtype span { font-size: .8rem; color: var(--muted); }
+
+/* ---------- worksheet document (preview + print) */
+.wpv { display: block; max-height: 74vh; }
+.wsdoc-screen { margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.wsdoc-screen.land { width: 297mm; max-width: 100%; }
+.wsdoc-screen.port { width: 210mm; max-width: 100%; }
+.wsdoc { font-family: "SOS Sans", "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.35; color: #111; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.wsdoc .w-frame { width: 100%; border-collapse: collapse; }
+.wsdoc .w-frame > thead td, .wsdoc .w-frame > tfoot td { padding: 0; }
+.wsdoc .w-sp { height: 11mm; }
+.wsdoc .w-cell { padding: 0 12.7mm; vertical-align: top; }
+.wsdoc.land .w-cols { column-count: 2; column-gap: 12mm; column-rule: .5pt solid #ddd; }
+.w-head { break-inside: avoid; margin-bottom: 3mm; }
+.w-hr { display: flex; justify-content: space-between; gap: 6mm; margin-bottom: 1.8mm; }
+.w-school { letter-spacing: .3pt; }
+.w-tm { display: inline-block; width: 16mm; border-bottom: .8pt solid #111; }
+.w-name { flex: 1; display: flex; gap: 2mm; }
+.w-dots { flex: 1; display: inline-block; border-bottom: 1pt dotted #111; min-width: 30mm; }
+.w-dots.s { min-width: 25mm; }
+.w-keyhead { text-align: center; font-weight: 700; color: #b42318; letter-spacing: 2pt; border: 1pt solid #b42318; padding: .8mm; margin-top: 1mm; }
+.w-qb { margin: 0 0 3mm; }
+.w-qh { display: flex; justify-content: space-between; gap: 4mm; margin: 2.5mm 0 1.5mm; break-after: avoid; page-break-after: avoid; }
+.w-m { font-weight: 700; white-space: nowrap; }
+.w-it { margin: 0 0 2mm; break-inside: avoid; page-break-inside: avoid; }
+.w-q { margin-bottom: .6mm; }
+.w-opts { display: flex; flex-wrap: wrap; gap: .5mm 5mm; }
+.w-key { color: #b42318; font-weight: 700; text-decoration: underline; }
+.w-blank { display: inline-block; min-width: 26mm; border-bottom: .8pt solid #111; height: 1em; vertical-align: baseline; text-align: center; }
+.w-key-b { color: #b42318; font-weight: 700; height: auto; }
+.w-n { font-weight: 700; }
+.w-tf { display: flex; justify-content: space-between; gap: 4mm; }
+.w-tfbox { white-space: nowrap; font-weight: 700; }
+.w-match { width: 100%; border-collapse: collapse; margin: 1mm 0 2mm; break-inside: avoid; }
+.w-match th, .w-match td { border: .5pt solid #999; padding: 1mm 1.6mm; text-align: left; vertical-align: top; }
+.w-match td:first-child, .w-match td:nth-child(3) { width: 7mm; font-weight: 700; }
+.w-qrow { display: flex; justify-content: space-between; gap: 4mm; break-after: avoid; }
+.w-line { height: 7.5mm; border-bottom: .7pt solid #444; }
+.w-short { break-inside: auto; }
+.w-keep { break-inside: avoid; page-break-inside: avoid; }
+.w-rich img { break-inside: avoid; }
+
 /* =================================================================
    A4 SHEET (preview + print), identical for every teacher
    ================================================================= */
@@ -404,6 +478,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .p-sig .line { border-top: .9pt solid #111; margin-bottom: 1.2mm; }
 
 @page { size: A4 portrait; margin: 0; }
+@page wsland { size: A4 landscape; margin: 0; }
 @media print {
   html, body { background: #fff !important; margin: 0; }
   #app, .modal, .toast, .upd-bar { display: none !important; }
@@ -413,6 +488,8 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
   #printRoot.mod .m-sp-top { height: 23.6mm; }
   #printRoot.mod .m-sp-bot { height: 24.6mm; }
   #printRoot.mod .m-content { padding: 0 11mm; }
+  #printRoot.wsp .wsdoc.land { page: wsland; }
+  #printRoot.wsp .wsdoc .w-sp { height: 11mm; }
   #printRoot .a4 { width: 210mm; height: 296.5mm; padding: 10mm; box-shadow: none; page-break-after: avoid; break-after: avoid; }
 }
 
@@ -440,7 +517,13 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
   }
   .nav-btn { flex-direction: column; gap: 0; font-size: .7rem; padding: .35rem .6rem; flex: 1; }
   .nav-btn .ic { font-size: 1.2rem; }
-  body[data-view=editor] .nav, body[data-view=meditor] .nav { display: none; }
+  body[data-view=editor] .nav, body[data-view=meditor] .nav, body[data-view=weditor] .nav { display: none; }
+  .subnav { top: auto; position: static; }
+  .subnav button { flex: 1; padding: .45rem .5rem; font-size: .85rem; }
+  .ws-opts-in { grid-template-columns: 1fr; padding-left: 0; }
+  .ws-ans, .ws-row2 { padding-left: 0; }
+  .qtype-grid { grid-template-columns: 1fr; }
+  .ws-pair { flex-wrap: wrap; }
   .lesson-grid { grid-template-columns: 1fr 1fr !important; }
   .sos-pick-l { grid-column: 1 / -1; }
   .lh-title { flex-basis: 100%; }
