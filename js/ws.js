@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.12.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.12.0";
+import * as S from "./store.js?v=1.12.1";
+import { createEditor, sanitize } from "./richtext.js?v=1.12.1";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -16,8 +16,14 @@ export const QTYPES = {
 const L = ["A", "B", "C", "D", "E", "F"];
 const pad = n => String(n).padStart(2, "0");
 const qSorted = w => Object.entries(w?.questions || {}).map(([id, q]) => ({ id, ...q })).sort((a, b) => (a.order || 0) - (b.order || 0));
+// Items the teacher left empty are not printed and get no marks
+export function filledItems(q) {
+  const t = v => String(v ?? "").trim();
+  return (q.items || []).filter(it => q.type === "mcq" ? t(it.q) || (it.opts || []).some(t)
+    : q.type === "match" ? t(it.a) || t(it.b) : t(it.q));
+}
 export function qMarks(q) {
-  const items = q.items || [];
+  const items = filledItems(q);
   if (QTYPES[q.type]?.each) return items.length * (+q.marksEach || 0);
   if (q.type === "short") return items.reduce((a, it) => a + (+it.marks || 0), 0);
   return +q.marks || 0;
@@ -312,7 +318,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.12.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.12.1").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -503,7 +509,7 @@ export function initWorksheets(ctx) {
     const lines = n => Array.from({ length: Math.max(0, +n || 0) }, () => `<div class="w-line"></div>`).join("");
     return key => {
       const body = qs.map((q, qi) => {
-        const m = qMarks(q), items = q.items || [];
+        const m = qMarks(q), items = filledItems(q);
         let inner = "";
         if (q.type === "mcq") inner = items.map((it, i) => `<div class="w-it"><div class="w-q"><b>${i + 1}. ${esc(it.q)}</b></div><div class="w-opts">${(it.opts || []).map((o, oi) => `<span class="${key && String(it.ans) === String(oi) ? "w-key" : ""}">${L[oi]}) ${esc(o)}</span>`).join("")}</div></div>`).join("");
         if (q.type === "blanks") inner = items.map((it, i) => {
@@ -545,8 +551,8 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.12.0");
-      const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, L });
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.12.1");
+      const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `Worksheet - ${d.cls} - ${d.subject} - ${(d.title || "").replace(/[\\/:*?"<>|#]/g, " ")}.docx`;

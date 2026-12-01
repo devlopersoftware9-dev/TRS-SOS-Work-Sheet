@@ -1,7 +1,7 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.12.0";
-import { sanitize } from "./richtext.js?v=1.12.0";
+import { zip } from "./xlsx.js?v=1.12.1";
+import { sanitize } from "./richtext.js?v=1.12.1";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
@@ -327,7 +327,7 @@ export async function buildWorksheetDocx(d, s, getImage, h) {
   out += emptyP(60);
   const qs = h.qSorted(d);
   for (let qi = 0; qi < qs.length; qi++) {
-    const q = qs[qi], m = h.qMarks(q), items = q.items || [];
+    const q = qs[qi], m = h.qMarks(q), items = h.filledItems(q);
     out += tp(run(`Q#${qi + 1}. ${q.title || ""}`, { b: true }) + (m && q.type !== "short" ? TAB + run("/" + m, { b: true }) : ""), { before: 140, after: 60, keepNext: true });
     if (q.type === "mcq") items.forEach((it, i) => {
       out += para(run(`${i + 1}. ${it.q || ""}`, { b: true }), { after: 20, keepNext: true });
