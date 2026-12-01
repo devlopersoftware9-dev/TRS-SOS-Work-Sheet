@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.9.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.10.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -36,19 +36,33 @@ export async function init() {
       mode = "firebase";
       fb.A.onAuthStateChanged(fb.auth, async u => {
         if (!u) { currentUser = null; return authCb(null); }
-        let role = null, name = "";
+        // Speed: use the role remembered on this device right away, then
+        // confirm it with the database in the background. (Security is
+        // enforced by the database rules either way.)
+        const key = "sos_role_" + u.uid;
+        let cached = null;
+        try { cached = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
+        if (cached && cached.role) {
+          currentUser = { uid: u.uid, email: u.email || "", role: cached.role, name: cached.name || "" };
+          authCb(currentUser);
+        }
+        let role = null, name = "", failed = false;
         if (u.email) {
           try {
             const r = await fs.getDoc(fs.doc(db, "roles", u.email.toLowerCase()));
             if (r.exists()) { role = r.data().role || null; name = r.data().name || ""; }
-          } catch (e) { console.warn(e); }
+          } catch (e) { console.warn(e); failed = true; }
         }
+        if (failed && cached) return;                  // offline: keep the remembered role
         if (!role) {
           // No role assigned: deny access
+          localStorage.removeItem(key);
           await fb.A.signOut(fb.auth);
           currentUser = null;
           return authCb(null, "no-role");
         }
+        localStorage.setItem(key, JSON.stringify({ role, name }));
+        if (cached && cached.role === role && (cached.name || "") === name) return;  // nothing changed
         currentUser = { uid: u.uid, email: u.email || "", role, name };
         authCb(currentUser);
       });
@@ -115,9 +129,17 @@ function mergeDefaults(s) {
 export function watchSettings(cb) {
   if (mode === "firebase") {
     const { F, db } = fb;
+    // Show the settings remembered on this device immediately; live ones follow.
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem("sos_settings_cache") || "null"); } catch {}
+    let gotLive = false;
+    if (cached) setTimeout(() => { if (!gotLive) cb(mergeDefaults(cached), true); }, 0);
     return F.onSnapshot(F.doc(db, "config", "settings"), snap => {
-      cb(mergeDefaults(snap.exists() ? snap.data() : null), snap.exists());
-    }, err => { console.error(err); cb(mergeDefaults(null), false); });
+      gotLive = true;
+      const data = snap.exists() ? snap.data() : null;
+      if (data) { const { updatedAt, ...rest } = data; try { localStorage.setItem("sos_settings_cache", JSON.stringify(rest)); } catch {} }
+      cb(mergeDefaults(data), snap.exists());
+    }, err => { console.error(err); if (!cached) cb(mergeDefaults(null), false); });
   }
   const fire = () => cb(mergeDefaults(ldb().settings), !!ldb().settings);
   localListeners.add(fire); fire();

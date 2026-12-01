@@ -1,9 +1,9 @@
-import * as S from "./store.js?v=1.9.0";
-import { APP_VERSION } from "./version.js?v=1.9.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.9.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.9.0";
-import { initModules } from "./module.js?v=1.9.0";
-import { initVoice } from "./voice.js?v=1.9.0";
+import * as S from "./store.js?v=1.10.0";
+import { APP_VERSION } from "./version.js?v=1.10.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.10.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.10.0";
+import { initModules } from "./module.js?v=1.10.0";
+import { initVoice } from "./voice.js?v=1.10.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -107,7 +107,11 @@ function startApp() {
   $$(".staff-admin").forEach(b => b.hidden = !isAdmin());
   if (unsubSettings) unsubSettings();
   let first = true;
+  let lastJSON = "";
   unsubSettings = S.watchSettings(async (s, exists) => {
+    const j = JSON.stringify(s);
+    if (!first && j === lastJSON) return;      // same settings (e.g. cached then live): don't re-draw
+    lastJSON = j;
     st.settings = s; st.settingsExists = exists;
     $("#brandSchool").textContent = s.schoolName;
     if (!exists && isAdmin()) { try { await S.saveSettings(s); } catch (e) { console.warn(e); } }
@@ -118,7 +122,8 @@ function startApp() {
     } else if (st.view === "editor" && st.batch) {
       renderEditor(true);
     } else if (st.view === "home") renderHome();
-    else if (st.view === "modules") M().renderHome();
+    else if (st.view === "modules") M().renderNew();
+    else if (st.view === "mlist") M().renderList();
   });
 }
 function cleanupWatchers() {
@@ -149,14 +154,14 @@ function go(view) {
   }
   if (view !== "list" && st.unsubList) { st.unsubList(); st.unsubList = null; }
   if (view !== "settings" && st.unsubRoles) { st.unsubRoles(); st.unsubRoles = null; }
-  if (_M && view !== st.view && (st.view === "modules" || st.view === "meditor")) _M.cleanup();
+  if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.cleanup();
   st.view = view;
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
   if (view !== "editor" && view !== "meditor") history.replaceState(null, "", "#" + view);
   document.body.dataset.view = view;
-  $$(".nav-btn").forEach(b => { if (view === "meditor" && b.dataset.view === "modules") b.classList.add("active"); });
+  $$(".nav-btn").forEach(b => { if (view === "meditor" && b.dataset.view === "mlist") b.classList.add("active"); });
   window.scrollTo(0, 0);
-  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderHome() })[view]?.();
+  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList() })[view]?.();
 }
 
 // ------------------------------------------------------------------ login
@@ -201,9 +206,9 @@ function authError(e) {
 // ------------------------------------------------------------------ home (select)
 function renderHome() {
   const s = st.settings; if (!s) return;
-  const sel = st.lastSel;
   const sessions = visible(s.sessions);
-  const opt = (list, val, ph) => `<option value="">${ph}</option>` +
+  // Month, class and subject always start empty so teachers must choose them.
+  const opt = (list, val, ph) => `<option value="" disabled ${val ? "" : "selected"}>${ph}</option>` +
     list.map(v => `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`).join("");
   $("#view").innerHTML = `
   <section class="container narrow">
@@ -213,10 +218,10 @@ function renderHome() {
     </div>
     <form class="card stack" id="selForm">
       <div class="grid-2">
-        <label>Session<select name="session" required>${opt(sessions, sel.session || sessions[0], "Select session")}</select></label>
-        <label>Month<select name="month" required>${opt(visible(s.months), sel.month, "Select month")}</select></label>
-        <label>Class<select name="cls" required>${opt(visible(s.classes), sel.cls, "Select class")}</select></label>
-        <label>Subject<select name="subject" required>${opt(visible(s.subjects), sel.subject, "Select subject")}</select></label>
+        <label>Session<select name="session" required>${opt(sessions, sessions.length === 1 ? sessions[0] : "", "Select session")}</select></label>
+        <label><span>Month <span class="req">*</span></span><select name="month" required>${opt(visible(s.months), "", "Select month")}</select></label>
+        <label><span>Class <span class="req">*</span></span><select name="cls" required>${opt(visible(s.classes), "", "Select class")}</select></label>
+        <label><span>Subject <span class="req">*</span></span><select name="subject" required>${opt(visible(s.subjects), "", "Select subject")}</select></label>
       </div>
       <button class="btn primary block lg" type="submit">Open SOS Sheet →</button>
     </form>
@@ -233,7 +238,7 @@ function renderHome() {
   $("#selForm").onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    st.lastSel = f; localStorage.setItem("sos_last_sel", JSON.stringify(f));
+    if (!f.session || !f.month || !f.cls || !f.subject) return toast("Please select the session, month, class and subject", "err");
     const id = S.batchId(f);
     const btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true; btn.textContent = "Opening…";
@@ -374,7 +379,7 @@ function renderEditor(keepScroll) {
 
     <div class="card submit-card">
       <div class="grid-2">
-        <label>Teacher Name <span class="req">*</span>
+        <label><span>Teacher Name <span class="req">*</span></span>
           <input id="teacherName" placeholder="Teacher's full name" value="${esc(getVal("teacherName") || (st.user.role === "teacher" && b.createdBy === st.user.uid ? st.user.name : "") || "")}" ${editable && (isAdmin() || !st.user.name) ? "" : "readonly"} ${editable ? "" : "disabled"}>
         </label>
         <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, click Submit. You can still edit and print it any time."}</div>

@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.9.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.9.0";
+import * as S from "./store.js?v=1.10.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.10.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -21,13 +21,10 @@ export function initModules(ctx) {
   const hasUnsaved = () => Object.keys(ms.dirty).length > 0 || ms.saving;
 
   // ================================================================ home + list
-  function renderHome() {
+  function renderNew() {
     const s = st.settings; if (!s) return;
-    const sel = st.lastSel || {};
     const sessions = visible(s.sessions);
-    const opt = (list, val, ph) => `<option value="">${ph}</option>` + list.map(v => `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`).join("");
-    const f = (st.modFilter = st.modFilter || {});
-    if (!f.session) f.session = sel.session || sessions[0];
+    const opt = (list, val, ph) => `<option value="" disabled ${val ? "" : "selected"}>${ph}</option>` + list.map(v => `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`).join("");
     $("#view").innerHTML = `
     <section class="container">
       <div class="page-head"><h1>Class Modules</h1>
@@ -36,10 +33,10 @@ export function initModules(ctx) {
         <form class="card stack" id="modSel">
           <h3>New / Open Module</h3>
           <div class="grid-2">
-            <label>Session<select name="session" required>${opt(sessions, f.session, "Select session")}</select></label>
-            <label>Month<select name="month" required>${opt(visible(s.months), sel.month, "Select month")}</select></label>
-            <label>Module (subject)<select name="subject" required>${opt(visible(s.subjects), sel.subject, "Select subject")}</select></label>
-            <label>Class<select name="cls" required>${opt(visible(s.classes), sel.cls, "Select class")}</select></label>
+            <label>Session<select name="session" required>${opt(sessions, sessions.length === 1 ? sessions[0] : "", "Select session")}</select></label>
+            <label><span>Month <span class="req">*</span></span><select name="month" required>${opt(visible(s.months), "", "Select month")}</select></label>
+            <label><span>Module (subject) <span class="req">*</span></span><select name="subject" required>${opt(visible(s.subjects), "", "Select subject")}</select></label>
+            <label><span>Class <span class="req">*</span></span><select name="cls" required>${opt(visible(s.classes), "", "Select class")}</select></label>
           </div>
           <button class="btn primary block lg" type="submit">Open Module →</button>
         </form>
@@ -53,21 +50,12 @@ export function initModules(ctx) {
           </ol>
         </div>
       </div>
-      <div class="page-head row" style="margin-top:1.4rem"><div><h2>${isStaff() ? "All modules" : "Your modules"}</h2></div></div>
-      <div class="card filters">
-        <select data-mf="session">${s.sessions.map(x => `<option ${x.name === f.session ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-        <select data-mf="month">${opt(s.months.map(x => x.name), f.month, "All months")}</select>
-        <select data-mf="cls">${opt(s.classes.map(x => x.name), f.cls, "All classes")}</select>
-        <select data-mf="subject">${opt(s.subjects.map(x => x.name), f.subject, "All subjects")}</select>
-        ${isStaff() ? `<input data-mf="q" type="search" placeholder="Search teacher…" value="${esc(f.q || "")}">` : ""}
-      </div>
-      <div id="modList"><div class="loading">Loading…</div></div>
     </section>`;
 
     $("#modSel").onsubmit = async e => {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(e.target));
-      st.lastSel = { ...st.lastSel, ...v }; localStorage.setItem("sos_last_sel", JSON.stringify(st.lastSel));
+      if (!v.session || !v.month || !v.subject || !v.cls) return toast("Please select the session, month, module and class", "err");
       const id = S.batchId(v);
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Opening…";
       try {
@@ -79,6 +67,31 @@ export function initModules(ctx) {
         openModule(id);
       } catch (err) { console.error(err); toast("Could not open: " + (err.message || err), "err"); btn.disabled = false; btn.textContent = "Open Module →"; }
     };
+  }
+
+  function renderList() {
+    const s = st.settings; if (!s) return;
+    const opt = (list, val, ph) => `<option value="">${ph}</option>` + list.map(v => `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`).join("");
+    const f = (st.modFilter = st.modFilter || {});
+    const names = s.sessions.map(x => x.name);
+    if (!f.session || !names.includes(f.session)) f.session = visible(s.sessions)[0] || names[0];
+    $("#view").innerHTML = `
+    <section class="container">
+      <div class="page-head row">
+        <div><h1>Saved Modules</h1><p class="muted">${isStaff() ? "All teachers' class modules. Open, print or download them." : "Your class modules. Open, edit, print or download them."}</p></div>
+        <button class="btn primary" data-newmod>＋ New Module</button>
+      </div>
+      <div class="card filters">
+        <select data-mf="session">${s.sessions.map(x => `<option ${x.name === f.session ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+        <select data-mf="month">${opt(s.months.map(x => x.name), f.month, "All months")}</select>
+        <select data-mf="cls">${opt(s.classes.map(x => x.name), f.cls, "All classes")}</select>
+        <select data-mf="subject">${opt(s.subjects.map(x => x.name), f.subject, "All subjects")}</select>
+        ${isStaff() ? `<input data-mf="q" type="search" placeholder="Search teacher…" value="${esc(f.q || "")}">` : ""}
+      </div>
+      <div class="stats" id="modStats"></div>
+      <div id="modList"><div class="loading">Loading…</div></div>
+    </section>`;
+    $("[data-newmod]").onclick = () => go("modules");
 
     let all = [];
     const draw = () => {
@@ -88,7 +101,9 @@ export function initModules(ctx) {
       const rows = all.filter(b => (!f.month || b.month === f.month) && (!f.cls || b.cls === f.cls) && (!f.subject || b.subject === f.subject) &&
         (!q || (b.teacherName || "").toLowerCase().includes(q)))
         .sort((a, b) => (mo.indexOf(a.month) - mo.indexOf(b.month)) || (co.indexOf(a.cls) - co.indexOf(b.cls)) || (so.indexOf(a.subject) - so.indexOf(b.subject)));
-      if (!rows.length) { $("#modList").innerHTML = `<div class="empty card">No modules yet. Choose a module, class and month above to start one.</div>`; return; }
+      const cnt = k => all.filter(b => (b.status || "draft") === k).length;
+      $("#modStats").innerHTML = `<div class="stat"><b>${all.length}</b><span>Total</span></div><div class="stat"><b>${cnt("draft")}</b><span>Draft</span></div><div class="stat"><b>${cnt("submitted")}</b><span>Submitted</span></div><div class="stat"><b>${all.reduce((a, b) => a + Object.keys(b.lessons || {}).length, 0)}</b><span>Lessons</span></div>`;
+      if (!rows.length) { $("#modList").innerHTML = `<div class="empty card">No modules found. Try changing the filters, or create a new module.</div>`; return; }
       $("#modList").innerHTML = `<div class="blist">` + rows.map(b => {
         const n = Object.keys(b.lessons || {}).length;
         const t = S.tsToMs(b.updatedAt);
@@ -101,6 +116,7 @@ export function initModules(ctx) {
           <div class="bi-actions">
             <button class="btn sm primary" data-open>Open</button>
             <button class="btn sm ghost" data-print>Print</button>
+            <button class="btn sm ghost" data-word>⬇ Word</button>
             ${isAdmin() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
           </div></div>`;
       }).join("") + `</div>`;
@@ -121,6 +137,7 @@ export function initModules(ctx) {
       const item = e.target.closest(".bitem"); if (!item) return;
       const id = item.dataset.id, b = all.find(x => x.id === id);
       if (e.target.closest("[data-print]")) return printModule(b, id);
+      if (e.target.closest("[data-word]")) return wordExport(b, id);
       if (e.target.closest("[data-del]")) {
         if (await confirmBox("Delete module?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> and all its lessons will be permanently deleted. This cannot be undone.`, "Delete", true)) {
           await S.deleteBatch(id, COLL); toast("Deleted", "ok");
@@ -142,10 +159,10 @@ export function initModules(ctx) {
     ms.unsub = S.watchBatch(id, (d, pending, err) => {
       if (err || (d && !isStaff() && d.createdBy && d.createdBy !== st.user.uid)) {
         $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>You don't have access to this module</h3><p class="muted">Teachers can only open their own modules.</p><button class="btn primary" id="mBack">Back</button></div></div>`;
-        $("#mBack").onclick = () => go("modules"); return;
+        $("#mBack").onclick = () => go("mlist"); return;
       }
       if (!d) {
-        if (!first) { toast("This module has been deleted", "err"); go("modules"); }
+        if (!first) { toast("This module has been deleted", "err"); go("mlist"); }
         else $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>Module not found</h3></div></div>`;
         return;
       }
@@ -224,7 +241,7 @@ export function initModules(ctx) {
       <div class="ed-head card">
         <div class="ed-title">
           <div>
-            <div class="crumbs"><a href="#" data-back>Class Modules</a> / ${esc(d.session)}</div>
+            <div class="crumbs"><a href="#" data-back>Saved Modules</a> / ${esc(d.session)}</div>
             <h1>${esc(d.cls)} · ${esc(d.subject)} · ${esc(d.month)}</h1>
           </div>
           <div class="ed-status">${statusBadge(d.status)}<span class="save-state" id="mSave">All changes saved</span></div>
@@ -259,6 +276,7 @@ export function initModules(ctx) {
     <div class="actionbar"><div class="ab-inner">
       <button class="btn ghost" id="mBackBtn">← Back</button>
       <div class="ab-right">
+        <button class="btn ghost" id="mWord" title="Download as a Word file">⬇ Word</button>
         <button class="btn ghost" id="mPrint">🖨 Print</button>
         ${editable ? `<button class="btn primary" id="mSubmit">${d.status === "submitted" ? "Re-submit" : "Submit"}</button>` : ""}
       </div>
@@ -275,7 +293,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.9.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.10.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -290,9 +308,10 @@ export function initModules(ctx) {
 
   function bind(editable) {
     const v = $("#view");
-    v.querySelector("[data-back]").onclick = async e => { e.preventDefault(); await flush(); go("modules"); };
-    $("#mBackBtn").onclick = async () => { await flush(); go("modules"); };
+    v.querySelector("[data-back]").onclick = async e => { e.preventDefault(); await flush(); go("mlist"); };
+    $("#mBackBtn").onclick = async () => { await flush(); go("mlist"); };
     $("#mPrint").onclick = async () => { await flush(); printModule(ms.doc, ms.id); };
+    $("#mWord").onclick = async () => { await flush(); wordExport(ms.doc, ms.id); };
     const remember = () => sessionStorage.setItem("mopen_" + ms.id, JSON.stringify($$(".lesson.open").map(x => x.dataset.lid)));
     $("#mExpand").onclick = () => { $$(".lesson").forEach(x => { x.classList.add("open"); initEditors(x, editable); }); remember(); };
     $("#mCollapse").onclick = () => { $$(".lesson").forEach(x => x.classList.remove("open")); remember(); };
@@ -409,7 +428,7 @@ export function initModules(ctx) {
     await flush();
     await S.updateBatch(ms.id, { status: "submitted", teacherName: name, submittedAt: S.getMode() === "local" ? Date.now() : new Date() }, COLL);
     toast("Module submitted ✓", "ok");
-    go("modules");
+    go("mlist");
   }
 
   // ================================================================ print
@@ -508,5 +527,20 @@ export function initModules(ctx) {
     </div>`;
   }
 
-  return { renderHome, openModule, cleanup, flush, hasUnsaved, printModule };
+  async function wordExport(d, id) {
+    if (!d) return;
+    toast("Preparing Word file…");
+    try {
+      const { buildModuleDocx } = await import("./docx.js?v=1.10.0");
+      const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `Module - ${d.cls} - ${d.subject} - ${d.month} ${d.session}.docx`;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+      toast("Word file downloaded ✓", "ok");
+    } catch (e) { console.error(e); toast("Couldn't create the Word file: " + e.message, "err"); }
+  }
+
+  return { renderNew, renderList, openModule, cleanup, flush, hasUnsaved, printModule };
 }
