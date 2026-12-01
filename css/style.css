@@ -237,6 +237,8 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .modal-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 .pv-head { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .7rem; }
 .pv-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.pv-confirm { position: fixed; inset: 0; background: rgba(12, 22, 40, .45); display: grid; place-items: center; z-index: 70; padding: 1rem; }
+.pv-confirm-card { background: #fff; border-radius: 14px; padding: 1.2rem; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
 .pv-wrap { background: #dfe4ec; border-radius: 10px; padding: 8px; overflow: auto; display: flex; justify-content: center; }
 .pv-scale { transform-origin: top left; }
 .pv-wrap .a4 { box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }

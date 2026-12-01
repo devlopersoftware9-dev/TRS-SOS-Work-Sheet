@@ -66,6 +66,7 @@ export async function init() {
   return mode;
 }
 export const getMode = () => mode;
+export const getUser = () => currentUser;
 export const onAuth = cb => { authCb = cb; };
 
 // ---------------------------------------------------------------- auth
@@ -143,27 +144,39 @@ export function watchBatch(id, cb) {
   return () => localListeners.delete(fire);
 }
 
+// Creates the SOS if it doesn't exist. Returns "ok", or "taken" when the
+// SOS already belongs to another teacher (teachers can't open it).
 export async function ensureBatch(id, meta) {
+  const owner = {
+    createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
+    teacherName: currentUser?.role === "teacher" ? (currentUser?.name || "") : ""
+  };
   if (mode === "firebase") {
     const { F, db } = fb;
     const ref = F.doc(db, "sos", id);
-    await F.runTransaction(db, async tx => {
-      const s = await tx.get(ref);
-      if (!s.exists()) {
-        tx.set(ref, {
-          ...meta, rows: {}, status: "draft", teacherName: "",
-          createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp(),
-          createdBy: currentUser?.uid || "", updatedBy: currentUser?.uid || ""
-        });
-      }
-    });
-    return;
+    try {
+      await F.runTransaction(db, async tx => {
+        const s = await tx.get(ref);
+        if (!s.exists()) {
+          tx.set(ref, {
+            ...meta, ...owner, rows: {}, status: "draft",
+            createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp(), updatedBy: owner.createdBy
+          });
+        }
+      });
+    } catch (e) {
+      if (e.code === "permission-denied") return "taken";
+      throw e;
+    }
+    return "ok";
   }
   const d = ldb();
-  if (!d.sos[id]) {
-    d.sos[id] = { ...meta, rows: {}, status: "draft", teacherName: "", createdAt: Date.now(), updatedAt: Date.now() };
+  const b = d.sos[id];
+  if (!b) {
+    d.sos[id] = { ...meta, ...owner, rows: {}, status: "draft", createdAt: Date.now(), updatedAt: Date.now() };
     lsave(d);
-  }
+  } else if (currentUser?.role === "teacher" && b.createdBy && b.createdBy !== currentUser.uid) return "taken";
+  return "ok";
 }
 
 // changes: { "rows.w1u2.cw": "text", teacherName: "...", status: "submitted" }
@@ -188,15 +201,19 @@ export async function deleteBatch(id) {
   const d = ldb(); delete d.sos[id]; lsave(d);
 }
 
-export function watchBatches(session, cb) {
+// ownerUid: when set, only that user's SOS (teachers see only their own).
+export function watchBatches(session, cb, ownerUid) {
   if (mode === "firebase") {
     const { F, db } = fb;
-    const q = session ? F.query(F.collection(db, "sos"), F.where("session", "==", session)) : F.collection(db, "sos");
+    const where = [];
+    if (session) where.push(F.where("session", "==", session));
+    if (ownerUid) where.push(F.where("createdBy", "==", ownerUid));
+    const q = where.length ? F.query(F.collection(db, "sos"), ...where) : F.collection(db, "sos");
     return F.onSnapshot(q, snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
       err => { console.error(err); cb([], err); });
   }
   const fire = () => cb(Object.entries(ldb().sos).map(([id, v]) => ({ id, ...v }))
-    .filter(b => !session || b.session === session));
+    .filter(b => (!session || b.session === session) && (!ownerUid || b.createdBy === ownerUid)));
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
 }

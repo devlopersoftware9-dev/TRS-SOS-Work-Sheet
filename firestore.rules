@@ -1,6 +1,7 @@
 rules_version = '2';
-// Firebase console > Firestore Database > Rules mein ye poora paste kar ke "Publish" karein.
-// Sirf wohi log data dekh/badal sakte hain jinka "roles" mein account bana ho.
+// Only users with a document in "roles" can read or write data.
+// Teachers see and edit only their own SOS, until it is printed (locked).
+// Coordinators can view all SOS and lock them. Admins can do everything.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -13,29 +14,44 @@ service cloud.firestore {
     function isStaff()  { return request.auth != null && myRole() in ['coordinator', 'admin']; }
     function isAdmin()  { return request.auth != null && myRole() == 'admin'; }
 
-    // App settings — sab members parh sakte hain, sirf Admin badal sakta hai
+    // App settings: all members can read, only Admin can change
     match /config/{docId} {
       allow read: if isMember();
       allow write: if isAdmin();
     }
 
-    // Users / roles — har user apna role parh sakta hai; list aur changes sirf Admin
+    // Users / roles: each user can read their own role; only Admin can list or change
     match /roles/{email} {
       allow get: if request.auth != null && request.auth.token.get('email', '').lower() == email;
       allow read, write: if isAdmin();
     }
 
-    // SOS batches
+    // SOS sheets
     match /sos/{batchId} {
-      allow read: if isMember();
-      allow create: if isMember() && request.resource.data.status == 'draft';
-      allow update: if isStaff() || (
-        isMember()
-        && resource.data.status != 'locked'
-        && request.resource.data.status in ['draft', 'submitted']
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy'])
-      );
+      function isOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
+
+      // resource == null lets a teacher check whether an SOS already exists
+      allow get: if isStaff() || (isMember() && (resource == null || isOwner()));
+      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+
+      allow create: if isMember()
+        && request.resource.data.status == 'draft'
+        && request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isAdmin()
+        // Coordinator: may only lock
+        || (isStaff()
+            && request.resource.data.status == 'locked'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status', 'lockedBy', 'updatedAt', 'updatedBy']))
+        // Teacher: own SOS, not yet locked; may submit or lock it by printing
+        || (isMember()
+            && isOwner()
+            && resource.data.status != 'locked'
+            && request.resource.data.status in ['draft', 'submitted', 'locked']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'printedAt', 'lockedBy', 'updatedAt', 'updatedBy']));
+
       allow delete: if isAdmin();
     }
   }

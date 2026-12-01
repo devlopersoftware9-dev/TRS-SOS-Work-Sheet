@@ -204,7 +204,11 @@ function renderHome() {
     const btn = e.target.querySelector("button[type=submit]");
     btn.disabled = true; btn.textContent = "Opening…";
     try {
-      await S.ensureBatch(id, { session: f.session, month: f.month, cls: f.cls, subject: f.subject });
+      const r = await S.ensureBatch(id, { session: f.session, month: f.month, cls: f.cls, subject: f.subject });
+      if (r === "taken") {
+        btn.disabled = false; btn.textContent = "Open SOS Sheet →";
+        return modal(`<h3>Already created by another teacher</h3><p class="muted">An SOS for <b>${esc(f.cls)} · ${esc(f.subject)} · ${esc(f.month)} ${esc(f.session)}</b> has already been created by another teacher, so you can't open it. Please check your selection, or contact the Admin.</p><div class="modal-actions"><button class="btn primary" onclick="document.getElementById('modal').click()">OK</button></div>`);
+      }
       openBatch(id);
     } catch (err) {
       console.error(err); toast("Could not open: " + (err.message || err), "err");
@@ -222,21 +226,37 @@ function openBatch(id) {
   if (st.unsubBatch) st.unsubBatch();
   let first = true;
   st.unsubBatch = S.watchBatch(id, (b, pending, err) => {
-    if (err) { $("#view").innerHTML = `<div class="container"><div class="card">Load error: ${esc(err.message)}</div></div>`; return; }
+    if (err) {
+      const denied = err.code === "permission-denied";
+      $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>${denied ? "You don't have access to this SOS" : "Could not load this SOS"}</h3><p class="muted">${denied ? "Teachers can only open their own SOS sheets." : esc(err.message)}</p><button class="btn primary" id="errBack">Back to Saved SOS</button></div></div>`;
+      $("#errBack").onclick = () => go("list");
+      return;
+    }
+    if (b && !isStaff() && b.createdBy && b.createdBy !== st.user.uid) {
+      $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>You don't have access to this SOS</h3><p class="muted">Teachers can only open their own SOS sheets.</p><button class="btn primary" id="errBack">Back to Saved SOS</button></div></div>`;
+      $("#errBack").onclick = () => go("list");
+      return;
+    }
     if (!b) {
       if (first) $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>SOS not found</h3><p class="muted">It may have been deleted.</p><button class="btn primary" onclick="location.hash='home';location.reload()">Back</button></div></div>`;
       else { toast("This SOS has been deleted", "err"); go("list"); }
       return;
     }
     st.batch = b;
-    if (first) { first = false; renderEditor(); }
+    if (first) {
+      first = false; renderEditor();
+      if (!b.teacherName && st.user.role === "teacher" && b.createdBy === st.user.uid && st.user.name && canEdit(b)) markDirty("teacherName", st.user.name);
+    }
     else applyRemote(b);
   });
 }
 
+// Admin: edit anything. Coordinator: view, print and lock only.
+// Teacher: own SOS until it is printed/locked.
 function canEdit(b = st.batch) {
   if (!b) return false;
-  if (isStaff()) return true;
+  if (isAdmin()) return true;
+  if (st.user.role === "coordinator") return false;
   if (b.status === "locked") return false;
   if (b.status === "submitted" && !st.settings.teacherCanEditSubmitted) return false;
   return true;
@@ -248,7 +268,7 @@ function getVal(path) {
 function textCols() { return st.settings.columns.filter(c => c.show && !["date", "week", "unit"].includes(c.key)); }
 
 function statusBadge(s) {
-  const m = { draft: ["Draft", "draft"], submitted: ["Submitted", "submitted"], locked: ["Approved / Locked", "locked"] };
+  const m = { draft: ["Draft", "draft"], submitted: ["Submitted", "submitted"], locked: ["Printed / Locked", "locked"] };
   const [l, c] = m[s] || m.draft;
   return `<span class="badge ${c}">${l}</span>`;
 }
@@ -309,7 +329,7 @@ function renderEditor(keepScroll) {
         <span class="chip"><b>Month</b> ${esc(b.month)}</span>
         ${b.teacherName ? `<span class="chip"><b>Teacher</b> ${esc(b.teacherName)}</span>` : ""}
       </div>
-      ${!editable ? `<div class="notice">${b.status === "locked" ? "This SOS has been approved and locked. Ask a coordinator or admin to unlock it if you need to make changes." : "Changes are not allowed after submission."}</div>` : ""}
+      ${!editable && st.user.role !== "coordinator" ? `<div class="notice">${b.status === "locked" ? (b.printedAt ? "This SOS has been printed and is now locked. Only the Admin can make changes." : "This SOS is locked. Only the Admin can make changes.") : "Changes are not allowed after submission."}</div>` : ""}
       <p class="hint">Fill in Day &amp; Date by hand on the printed sheet.</p>
       <div class="ed-tools">
         <button class="btn ghost sm" id="expandAll">Expand all</button>
@@ -322,9 +342,9 @@ function renderEditor(keepScroll) {
     <div class="card submit-card">
       <div class="grid-2">
         <label>Teacher Name <span class="req">*</span>
-          <input id="teacherName" placeholder="Enter your full name" value="${esc(getVal("teacherName") || st.user.name || "")}" ${editable ? "" : "disabled"}>
+          <input id="teacherName" placeholder="Teacher's full name" value="${esc(getVal("teacherName") || (st.user.role === "teacher" && b.createdBy === st.user.uid ? st.user.name : "") || "")}" ${editable && isAdmin() ? "" : "readonly"} ${editable ? "" : "disabled"}>
         </label>
-        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, enter your name and click Submit."}</div>
+        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, click Submit. Printing locks the SOS; after that only the Admin can edit it."}</div>
       </div>
     </div>
   </section>
@@ -334,9 +354,8 @@ function renderEditor(keepScroll) {
       <button class="btn ghost" id="backBtn">← Back</button>
       <div class="ab-right">
         <button class="btn ghost" id="previewBtn">🖨 Print</button>
-        ${isStaff() ? (b.status === "locked"
-          ? `<button class="btn warn" id="unlockBtn">Unlock</button>`
-          : `<button class="btn dark" id="lockBtn">Approve & Lock</button>`) : ""}
+        ${isAdmin() && b.status === "locked" ? `<button class="btn warn" id="unlockBtn">Unlock</button>` : ""}
+        ${isStaff() && b.status !== "locked" ? `<button class="btn dark" id="lockBtn">Lock</button>` : ""}
         ${editable ? `<button class="btn primary" id="submitBtn">${b.status === "draft" ? "Submit" : "Re-submit"}</button>` : ""}
       </div>
     </div>
@@ -368,17 +387,17 @@ function bindEditor() {
   $$("textarea", v).forEach(autoGrow);
 
   $("#backBtn").onclick = async () => { await flushSave(); go("list"); };
-  $("#previewBtn").onclick = async () => { await flushSave(); openPreview(st.batch); };
+  $("#previewBtn").onclick = async () => { await flushSave(); openPreview(st.batch, st.batchId); };
   $("#submitBtn") && ($("#submitBtn").onclick = submitFlow);
   $("#lockBtn") && ($("#lockBtn").onclick = async () => {
     await flushSave();
-    if (!(await confirmBox("Approve & Lock?", "Once locked, the teacher will not be able to edit this SOS.", "Lock"))) return;
+    if (!(await confirmBox("Approve & Lock?", "Once locked, the teacher will not be able to edit this SOS. Only the Admin can unlock it.", "Lock"))) return;
     await S.updateBatch(st.batchId, { status: "locked", lockedBy: st.user.email || "" });
     toast("SOS locked ✓", "ok");
   });
   $("#unlockBtn") && ($("#unlockBtn").onclick = async () => {
-    await S.updateBatch(st.batchId, { status: "submitted" });
-    toast("SOS unlocked", "ok");
+    await S.updateBatch(st.batchId, { status: "submitted", printedAt: null });
+    toast("SOS unlocked. The teacher can edit it again.", "ok");
   });
 }
 function rememberOpen() {
@@ -472,7 +491,7 @@ async function submitFlow() {
 }
 
 // ------------------------------------------------------------------ excel export
-const STATUS_LABEL = { draft: "Draft", submitted: "Submitted", locked: "Approved / Locked" };
+const STATUS_LABEL = { draft: "Draft", submitted: "Submitted", locked: "Printed / Locked" };
 function fmtTime(t) { const ms = S.tsToMs(t); return ms ? new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""; }
 function sortBatches(list) {
   const s = st.settings, ord = a => (a || []).map(x => x.name);
@@ -519,7 +538,7 @@ function renderList() {
   $("#view").innerHTML = `
   <section class="container">
     <div class="page-head row">
-      <div><h1>Saved SOS</h1><p class="muted">All saved SOS sheets. Open, edit or print them.</p></div>
+      <div><h1>Saved SOS</h1><p class="muted">${isStaff() ? "All teachers' SOS sheets. Open, edit or print them." : "Your SOS sheets. Open, edit or print them."}</p></div>
       <div class="head-actions">
         <button class="btn ghost" data-xlsx>⬇ Export Excel</button>
         <button class="btn primary" data-new>＋ New SOS</button>
@@ -531,7 +550,7 @@ function renderList() {
       <select data-f="cls">${opt(s.classes.map(x => x.name), f.cls, "All classes")}</select>
       <select data-f="subject">${opt(s.subjects.map(x => x.name), f.subject, "All subjects")}</select>
       <select data-f="status">${opt(["draft", "submitted", "locked"], f.status, "All status")}</select>
-      <input data-f="q" type="search" placeholder="Search teacher…" value="${esc(f.q || "")}">
+      ${isStaff() ? `<input data-f="q" type="search" placeholder="Search teacher…" value="${esc(f.q || "")}">` : ""}
     </div>
     <div class="stats" id="stats"></div>
     <div id="listBody"><div class="loading">Loading…</div></div>
@@ -573,7 +592,8 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
-          ${isStaff() ? (b.status === "locked" ? `<button class="btn sm ghost" data-unlock>Unlock</button>` : `<button class="btn sm ghost" data-lock>Lock</button>`) : ""}
+          ${isAdmin() && b.status === "locked" ? `<button class="btn sm ghost" data-unlock>Unlock</button>` : ""}
+          ${isStaff() && b.status !== "locked" ? `<button class="btn sm ghost" data-lock>Lock</button>` : ""}
           ${isAdmin() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
         </div>
       </div>`;
@@ -584,7 +604,7 @@ function renderList() {
     st.unsubList = S.watchBatches(f.session, (list, err) => {
       if (err) { $("#listBody").innerHTML = `<div class="card">Load error: ${esc(err.message)}</div>`; return; }
       all = list; draw();
-    });
+    }, isStaff() ? null : st.user.uid);
   };
   sub();
   $$("[data-f]").forEach(el => el.addEventListener(el.tagName === "INPUT" ? "input" : "change", () => {
@@ -596,9 +616,9 @@ function renderList() {
     const item = e.target.closest(".bitem"); if (!item) return;
     const id = item.dataset.id;
     const b = all.find(x => x.id === id);
-    if (e.target.closest("[data-print]")) return openPreview(b);
+    if (e.target.closest("[data-print]")) return openPreview(b, id);
     if (e.target.closest("[data-lock]")) { await S.updateBatch(id, { status: "locked", lockedBy: st.user.email || "" }); return toast("Locked ✓", "ok"); }
-    if (e.target.closest("[data-unlock]")) { await S.updateBatch(id, { status: "submitted" }); return toast("Unlocked", "ok"); }
+    if (e.target.closest("[data-unlock]")) { await S.updateBatch(id, { status: "submitted", printedAt: null }); return toast("Unlocked", "ok"); }
     if (e.target.closest("[data-del]")) {
       if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be permanently deleted. This cannot be undone.`, "Delete", true)) {
         await S.deleteBatch(id); toast("Deleted", "ok");
@@ -617,8 +637,10 @@ function timeAgo(ms) {
 }
 
 // ------------------------------------------------------------------ print preview
-function openPreview(b) {
+function openPreview(b, id) {
   if (!b) return;
+  // Teachers: printing locks their SOS (after that only the Admin can edit).
+  const locksOnPrint = st.user.role === "teacher" && b.status !== "locked";
   const html = renderSheet(b, st.settings);
   modal(`
     <div class="pv-head">
@@ -651,7 +673,25 @@ function openPreview(b) {
     requestAnimationFrame(() => $("#pvScale") && draw());
     $("#pvEmpty").onchange = draw;
     c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
-    $("#doPrint").onclick = () => {
+    $("#doPrint").onclick = async () => {
+      if (locksOnPrint) {
+        const ok = await new Promise(res => {
+          const box = document.createElement("div");
+          box.className = "pv-confirm";
+          box.innerHTML = `<div class="pv-confirm-card"><h3>Print and lock this SOS?</h3><p class="muted">After printing, this SOS will be <b>locked</b> and you won't be able to edit it any more. Only the Admin can make changes after that.</p><div class="modal-actions"><button class="btn ghost" data-n>Cancel</button><button class="btn primary" data-y>Print &amp; Lock</button></div></div>`;
+          c.appendChild(box);
+          box.querySelector("[data-n]").onclick = () => { box.remove(); res(false); };
+          box.querySelector("[data-y]").onclick = () => { box.remove(); res(true); };
+        });
+        if (!ok) return;
+        try {
+          if (st.batchId === id) await flushSave();
+          const ch = { status: "locked", printedAt: S.getMode() === "local" ? Date.now() : new Date(), lockedBy: st.user.email || "" };
+          if (!b.submittedAt) ch.submittedAt = ch.printedAt;
+          if (!b.teacherName && st.user.name) ch.teacherName = st.user.name;
+          await S.updateBatch(id, ch);
+        } catch (e) { return toast("Could not lock the SOS: " + e.message, "err"); }
+      }
       const page = $("#pvScale .a4");
       $("#printRoot").innerHTML = page.outerHTML;
       document.title = `SOS - ${b.cls} - ${b.subject} - ${b.month} ${b.session}`;
@@ -712,7 +752,7 @@ function renderSettings() {
         </div>
         <label class="tgl"><input type="checkbox" data-k="printEmptyRows" ${s.printEmptyRows ? "checked" : ""}> Show empty units in the print (as in the standard format)</label>
         <label class="tgl"><input type="checkbox" data-k="printTeacherName" ${s.printTeacherName ? "checked" : ""}> Show the teacher's name on the print</label>
-        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Allow teachers to edit after submitting (until locked)</label>
+        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Allow teachers to edit after submitting (until printed)</label>
       </div>`;
     if (t === "lists") body.innerHTML = `<div class="grid-2 top">${listEditor("sessions", "Sessions")}${listEditor("months", "Months")}${listEditor("classes", "Classes")}${listEditor("subjects", "Subjects")}</div>`;
     if (t === "columns") body.innerHTML = `
@@ -777,8 +817,8 @@ function renderSettings() {
             <label>Full name<input name="name" required placeholder="e.g. Ms. Sana Iqbal"></label>
             <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (lowercase letters and numbers)"></label>
             <label>Role<select name="role">
-              <option value="teacher">Teacher: create, edit and submit SOS</option>
-              <option value="coordinator">Coordinator: view all SOS, lock/unlock, edit</option>
+              <option value="teacher">Teacher: own SOS only; create, edit, submit, print</option>
+              <option value="coordinator">Coordinator: view and print all SOS, lock</option>
               <option value="admin">Admin: everything, including settings and users</option></select></label>
             ${fbMode ? `<label>Password (at least 6 characters)<input name="password" type="text" minlength="6" placeholder="Required for new users"></label>
             <p class="hint">To change only the role or name of an existing user, leave the password blank.</p>` : ""}
@@ -791,9 +831,12 @@ function renderSettings() {
           <p class="hint">Click ✕ to remove a user's access immediately. If someone forgets their password, remove them and create a new username.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
-            <tr><td>Create / edit SOS</td><td>✓</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Locked SOS edit</td><td>—</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Approve / Lock</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Sees only own SOS</td><td>✓</td><td>—</td><td>—</td></tr>
+            <tr><td>Sees all SOS</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Create / edit SOS</td><td>Own, until printed</td><td>—</td><td>✓</td></tr>
+            <tr><td>Print</td><td>✓ (locks it)</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Lock SOS</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Unlock / edit locked SOS</td><td>—</td><td>—</td><td>✓</td></tr>
             <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
             <tr><td>Settings & Users</td><td>—</td><td>—</td><td>✓</td></tr>
           </table>
