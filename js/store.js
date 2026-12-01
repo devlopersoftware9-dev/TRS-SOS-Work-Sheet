@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS } from "./config.js";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -36,14 +36,20 @@ export async function init() {
       mode = "firebase";
       fb.A.onAuthStateChanged(fb.auth, async u => {
         if (!u) { currentUser = null; return authCb(null); }
-        let role = "teacher";
-        if (!u.isAnonymous && u.email) {
+        let role = null, name = "";
+        if (u.email) {
           try {
             const r = await fs.getDoc(fs.doc(db, "roles", u.email.toLowerCase()));
-            if (r.exists()) role = r.data().role || "teacher";
+            if (r.exists()) { role = r.data().role || null; name = r.data().name || ""; }
           } catch (e) { console.warn(e); }
         }
-        currentUser = { uid: u.uid, email: u.email || "", anon: u.isAnonymous, role };
+        if (!role) {
+          // Account ka role nahi bana — access nahi
+          await fb.A.signOut(fb.auth);
+          currentUser = null;
+          return authCb(null, "no-role");
+        }
+        currentUser = { uid: u.uid, email: u.email || "", role, name };
         authCb(currentUser);
       });
       return mode;
@@ -63,16 +69,20 @@ export const getMode = () => mode;
 export const onAuth = cb => { authCb = cb; };
 
 // ---------------------------------------------------------------- auth
-export async function signInTeacher() {
-  if (mode === "firebase") return fb.A.signInAnonymously(fb.auth);
-  currentUser = { uid: "local-teacher", email: "", anon: true, role: "teacher" };
-  localStorage.setItem("sos_user", JSON.stringify(currentUser));
-  authCb(currentUser);
+export function toEmail(user) {
+  user = String(user || "").trim().toLowerCase();
+  return user.includes("@") ? user : `${user.replace(/[^a-z0-9._-]/g, "")}@${USERNAME_DOMAIN}`;
 }
-export async function signInStaff(email, password) {
+export function toUsername(email) {
+  return email.endsWith("@" + USERNAME_DOMAIN) ? email.split("@")[0] : email;
+}
+export async function signIn(user, password) {
+  const email = toEmail(user);
   if (mode === "firebase") return fb.A.signInWithEmailAndPassword(fb.auth, email, password);
-  // Demo mode: koi bhi email/password chalega; role "admin"
-  currentUser = { uid: "local-admin", email, anon: false, role: "admin" };
+  // Demo mode: "admin" naam par admin, baqi sab teacher
+  const roles = ldb().roles;
+  const role = roles[email]?.role || (email.startsWith("admin") ? "admin" : "teacher");
+  currentUser = { uid: "local-" + email, email, role, name: roles[email]?.name || "" };
   localStorage.setItem("sos_user", JSON.stringify(currentUser));
   authCb(currentUser);
 }
@@ -211,7 +221,7 @@ export function watchRoles(cb) {
   return () => localListeners.delete(fire);
 }
 export async function setRole(email, role, name) {
-  email = email.trim().toLowerCase();
+  email = toEmail(email);
   if (mode === "firebase") { const { F, db } = fb; return F.setDoc(F.doc(db, "roles", email), { role, name: name || "" }); }
   const d = ldb(); d.roles[email] = { role, name: name || "" }; lsave(d);
 }
@@ -227,7 +237,7 @@ export async function createStaffAccount(email, password) {
   const name = "secondary";
   const sec = app.getApps().find(a => a.name === name) || app.initializeApp(firebaseConfig, name);
   const a2 = fb.A.getAuth(sec);
-  await fb.A.createUserWithEmailAndPassword(a2, email, password);
+  await fb.A.createUserWithEmailAndPassword(a2, toEmail(email), password);
   await fb.A.signOut(a2);
 }
 

@@ -124,6 +124,7 @@ input:disabled, textarea:disabled, select:disabled { background: #f4f6fa; color:
 .login-hero h1 { font-family: Merriweather, Georgia, serif; font-size: 1.8rem; color: var(--navy); }
 .login-hero p { color: var(--muted); margin: 0; }
 .login-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.login-card { max-width: 420px; width: 100%; margin: 0 auto; padding: 1.5rem; }
 .login-cards .card { padding: 1.4rem; display: flex; flex-direction: column; gap: .5rem; }
 .login-cards .card > .btn { margin-top: auto; }
 body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 100%); }

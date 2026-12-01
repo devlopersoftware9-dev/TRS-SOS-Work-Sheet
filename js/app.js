@@ -61,9 +61,9 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
 (async function boot() {
   const mode = await S.init();
   $("#demoBanner").hidden = mode !== "local";
-  S.onAuth(u => {
+  S.onAuth((u, reason) => {
     st.user = u;
-    if (!u) { cleanupWatchers(); return renderLogin(); }
+    if (!u) { cleanupWatchers(); renderLogin(); if (reason === "no-role") toast("Is account ko abhi access nahi diya gaya — Admin se rabta karein", "err"); return; }
     startApp();
   });
 })();
@@ -135,39 +135,30 @@ function renderLogin() {
       <h1>${esc(st.settings?.schoolName || "The Royal School Gojra")}</h1>
       <p>Scheme of Studies — Monthly Work Sheet</p>
     </div>
-    <div class="login-cards">
-      <div class="card">
-        <h2>Teacher</h2>
-        <p class="muted">Apni class, subject aur month select kar ke SOS banayein ya pehle se saved SOS edit karein.</p>
-        <button class="btn primary block lg" id="teacherGo">Continue as Teacher →</button>
-      </div>
-      <div class="card">
-        <h2>Admin / Coordinator</h2>
-        <form id="staffForm" class="stack">
-          <label>Email<input type="email" name="email" required autocomplete="username" placeholder="admin@school.com"></label>
-          <label>Password<input type="password" name="password" required autocomplete="current-password" placeholder="••••••••"></label>
-          <button class="btn dark block" type="submit">Login</button>
-          ${S.getMode() === "local" ? `<p class="hint">Demo mode: koi bhi email/password likh kar Admin login ho jayega.</p>` : ""}
-        </form>
-      </div>
+    <div class="card login-card">
+      <h2>Login</h2>
+      <p class="muted">Teachers, Coordinators aur Admin — apna username aur password likhein.</p>
+      <form id="loginForm" class="stack">
+        <label>Username<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. sana"></label>
+        <label>Password<input type="password" name="password" required autocomplete="current-password" placeholder="••••••••"></label>
+        <button class="btn primary block lg" type="submit">Login →</button>
+        ${S.getMode() === "local" ? `<p class="hint">Demo mode: username <b>admin</b> likhein to Admin, koi aur naam to Teacher. Password kuch bhi.</p>` : `<p class="hint">Username/password nahi hai? School Admin se lein.</p>`}
+      </form>
     </div>
   </section>`;
-  $("#teacherGo").onclick = async e => {
-    e.target.disabled = true;
-    try { await S.signInTeacher(); } catch (err) { toast(authError(err), "err"); e.target.disabled = false; }
-  };
-  $("#staffForm").onsubmit = async e => {
+  $("#loginForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
     const btn = e.target.querySelector("button"); btn.disabled = true; btn.textContent = "Logging in…";
-    try { await S.signInStaff(f.get("email"), f.get("password")); }
-    catch (err) { toast(authError(err), "err"); btn.disabled = false; btn.textContent = "Login"; }
+    try { await S.signIn(f.get("user"), f.get("password")); }
+    catch (err) { toast(authError(err), "err"); btn.disabled = false; btn.textContent = "Login →"; }
   };
 }
 function authError(e) {
   const c = e?.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Email ya password ghalat hai";
-  if (c.includes("admin-restricted") || c.includes("operation-not-allowed")) return "Firebase mein Anonymous / Email login enable nahi hai (README dekhein)";
+  if (c.includes("operation-not-allowed")) return "Firebase mein Email/Password login enable nahi hai (README dekhein)";
+  if (c.includes("too-many-requests")) return "Bohat dafa ghalat koshish — thori der baad try karein";
   if (c.includes("network")) return "Internet connection check karein";
   return e?.message || "Login failed";
 }
@@ -330,7 +321,7 @@ function renderEditor(keepScroll) {
     <div class="card submit-card">
       <div class="grid-2">
         <label>Teacher Name <span class="req">*</span>
-          <input id="teacherName" placeholder="Apna poora naam likhein" value="${esc(getVal("teacherName"))}" ${editable ? "" : "disabled"}>
+          <input id="teacherName" placeholder="Apna poora naam likhein" value="${esc(getVal("teacherName") || st.user.name || "")}" ${editable ? "" : "disabled"}>
         </label>
         <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "Kaam mukammal hone par apna naam likh kar Submit karein."}</div>
       </div>
@@ -638,7 +629,7 @@ function renderSettings() {
       <button class="btn primary" id="saveSet">Save Settings</button>
     </div>
     <div class="tabs" id="tabs">
-      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["users", "Users & Roles"], ["backup", "Backup"]]
+      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["users", "Users"], ["backup", "Backup"]]
         .map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tabBody"></div>
@@ -723,57 +714,69 @@ function renderSettings() {
   };
 
   function drawUsers() {
+    const fbMode = S.getMode() === "firebase";
     body.innerHTML = `
       <div class="grid-2 top">
         <div class="card stack">
-          <h3>Add Admin / Coordinator</h3>
-          <p class="muted">Teachers ko login ki zaroorat nahi — wo "Continue as Teacher" se kaam karti hain. Yahan sirf staff ke roles banayein.</p>
+          <h3>Naya User banayein</h3>
+          <p class="muted">Sirf wohi log app use kar sakte hain jinka yahan account bana ho. Har teacher ka apna username aur password banayein.</p>
           <form id="roleForm" class="stack">
-            <label>Name<input name="name" placeholder="e.g. Ms. Ayesha"></label>
-            <label>Email<input name="email" type="email" required></label>
-            <label>Role<select name="role"><option value="coordinator">Coordinator — view, print, lock/unlock, edit all</option><option value="admin">Admin — sab kuch + settings</option></select></label>
-            ${S.getMode() === "firebase" ? `<label>Password (naya login banane ke liye — agar account pehle se hai to khaali chhor dein)<input name="password" type="text" minlength="6" placeholder="kam az kam 6 characters"></label>` : ""}
-            <button class="btn primary">Save Role</button>
+            <label>Poora Naam<input name="name" required placeholder="e.g. Ms. Sana Iqbal"></label>
+            <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (sirf chhote huroof aur numbers)"></label>
+            <label>Role<select name="role">
+              <option value="teacher">Teacher: SOS banana, edit aur submit</option>
+              <option value="coordinator">Coordinator: sab SOS dekhna, lock/unlock, edit</option>
+              <option value="admin">Admin: sab kuch, settings aur users bhi</option></select></label>
+            ${fbMode ? `<label>Password (kam az kam 6 characters)<input name="password" type="text" minlength="6" placeholder="Naye user ke liye zaroori"></label>
+            <p class="hint">Pehle se bane user ka sirf role ya naam badalna ho to password khaali chhor dein.</p>` : ""}
+            <button class="btn primary">Save User</button>
           </form>
         </div>
         <div class="card">
-          <h3>Staff Roles</h3>
+          <h3>Users</h3>
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
+          <p class="hint">✕ dabane se us user ka access foran khatam ho jata hai. Password bhool jaye to user hata kar naye username se dobara banayein.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
             <tr><td>SOS banana / edit</td><td>✓</td><td>✓</td><td>✓</td></tr>
             <tr><td>Locked SOS edit</td><td>—</td><td>✓</td><td>✓</td></tr>
             <tr><td>Approve / Lock</td><td>—</td><td>✓</td><td>✓</td></tr>
             <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
-            <tr><td>Settings & Roles</td><td>—</td><td>—</td><td>✓</td></tr>
+            <tr><td>Settings & Users</td><td>—</td><td>—</td><td>✓</td></tr>
           </table>
         </div>
       </div>`;
     if (st.unsubRoles) st.unsubRoles();
     st.unsubRoles = S.watchRoles(list => {
       const el = $("#roleList"); if (!el) return;
+      const ord = { admin: 0, coordinator: 1, teacher: 2 };
+      list.sort((a, b) => (ord[a.role] - ord[b.role]) || (a.name || a.email).localeCompare(b.name || b.email));
       el.innerHTML = list.length ? list.map(r => `
-        <div class="le-row"><div class="grow"><b>${esc(r.name || r.email)}</b><div class="muted sm">${esc(r.email)}</div></div>
+        <div class="le-row"><div class="grow"><b>${esc(r.name || S.toUsername(r.email))}</b><div class="muted sm">${esc(S.toUsername(r.email))}</div></div>
         <span class="tag ${r.role}">${r.role}</span>
-        ${r.email === (st.user.email || "").toLowerCase() ? "" : `<button class="icon danger-t" data-rm="${esc(r.email)}">✕</button>`}</div>`).join("")
-        : `<p class="muted">Abhi koi staff role nahi.</p>`;
+        ${r.email === (st.user.email || "").toLowerCase() ? "" : `<button class="icon danger-t" data-rm="${esc(r.email)}" title="Access khatam">✕</button>`}</div>`).join("")
+        : `<p class="muted">Abhi koi user nahi.</p>`;
       $$("[data-rm]", el).forEach(b => b.onclick = async () => {
-        if (await confirmBox("Remove role?", esc(b.dataset.rm) + " ka staff role khatam ho jayega (wo teacher ki tarah rahenge).", "Remove", true)) {
-          await S.removeRole(b.dataset.rm); toast("Removed", "ok");
+        if (await confirmBox("Access khatam karein?", `<b>${esc(S.toUsername(b.dataset.rm))}</b> ab app mein login nahi kar sakega. Us ki banai hui SOS mehfooz rahengi.`, "Remove", true)) {
+          await S.removeRole(b.dataset.rm); toast("Access removed", "ok");
         }
       });
     });
     $("#roleForm").onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
+      if (!f.email.includes("@") && !/^[a-z0-9._-]{3,}$/i.test(f.email.trim())) return toast("Username: kam az kam 3 huroof, sirf a-z, 0-9, . _ -", "err");
       const btn = e.target.querySelector("button"); btn.disabled = true;
       try {
         if (f.password) {
           try { await S.createStaffAccount(f.email, f.password); }
-          catch (err) { if (!String(err.code).includes("email-already-in-use")) throw err; }
-        }
+          catch (err) {
+            if (String(err.code).includes("email-already-in-use")) toast("Ye username pehle se mojood hai — sirf role/naam update hua (password wohi purana)", "");
+            else throw err;
+          }
+        } else if (fbMode && !(await confirmBox("Password ke baghair?", "Agar ye naya user hai to password zaroori hai. Sirf mojooda user ka role/naam update karna hai?", "Haan, update"))) { btn.disabled = false; return; }
         await S.setRole(f.email, f.role, f.name);
-        e.target.reset(); toast("Role saved ✓", "ok");
+        e.target.reset(); toast(`User saved ✓ — username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
       } catch (err) { toast(err.message, "err"); }
       btn.disabled = false;
     };

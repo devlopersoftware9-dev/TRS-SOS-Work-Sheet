@@ -14,6 +14,10 @@ export const firebaseConfig = {
   appId: ""
 };
 
+// Teachers sirf username likhein (e.g. "sana") — andar se ye email ban jata hai:
+// sana@trs-sos.app  (asal email ki zaroorat nahi)
+export const USERNAME_DOMAIN = "trs-sos.app";
+
 // Default settings — pehli dafa app chalne par yahi settings database mein
 // save ho jati hain. Baad mein Admin > Settings se sab change ho sakta hai.
 export const DEFAULT_SETTINGS = {

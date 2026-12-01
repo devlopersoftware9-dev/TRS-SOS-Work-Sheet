@@ -1,36 +1,36 @@
 rules_version = '2';
 // Firebase console > Firestore Database > Rules mein ye poora paste kar ke "Publish" karein.
+// Sirf wohi log data dekh/badal sakte hain jinka "roles" mein account bana ho.
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    function signedIn() { return request.auth != null; }
 
     function myRole() {
       let email = request.auth.token.get('email', '');
       let path = /databases/$(database)/documents/roles/$(email.lower());
-      return email != '' && exists(path) ? get(path).data.role : 'teacher';
+      return email != '' && exists(path) ? get(path).data.role : 'none';
     }
-    function isAdmin() { return signedIn() && myRole() == 'admin'; }
-    function isStaff() { return signedIn() && myRole() in ['admin', 'coordinator']; }
+    function isMember() { return request.auth != null && myRole() in ['teacher', 'coordinator', 'admin']; }
+    function isStaff()  { return request.auth != null && myRole() in ['coordinator', 'admin']; }
+    function isAdmin()  { return request.auth != null && myRole() == 'admin'; }
 
-    // App settings (lists, columns, signatures) — sirf Admin change kar sakta hai
+    // App settings — sab members parh sakte hain, sirf Admin badal sakta hai
     match /config/{docId} {
-      allow read: if signedIn();
+      allow read: if isMember();
       allow write: if isAdmin();
     }
 
-    // Staff roles — sirf Admin
+    // Users / roles — har user apna role parh sakta hai; list aur changes sirf Admin
     match /roles/{email} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      allow get: if request.auth != null && request.auth.token.get('email', '').lower() == email;
+      allow read, write: if isAdmin();
     }
 
     // SOS batches
     match /sos/{batchId} {
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.status == 'draft';
+      allow read: if isMember();
+      allow create: if isMember() && request.resource.data.status == 'draft';
       allow update: if isStaff() || (
-        signedIn()
+        isMember()
         && resource.data.status != 'locked'
         && request.resource.data.status in ['draft', 'submitted']
         && request.resource.data.diff(resource.data).affectedKeys()
