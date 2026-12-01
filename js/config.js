@@ -44,6 +44,38 @@ export const DEFAULT_SETTINGS = {
     { label: "Teacher Signature", show: true },
     { label: "Principal Signature", show: true }
   ],
+  // ---------------- Class Module (lesson plans)
+  moduleHeaderName: "The Royal School, Gojra",
+  moduleCover: {
+    focusTitle: "Nurturing the 4 C’s in every lesson",
+    focusIntro: "Skills development, not rote memorization: every module builds four skills our students need to learn and to lead.",
+    cards: [
+      { title: "Creativity", text: "Imagine, invent and express. Students write original stories, poems and dialogues and present ideas in their own way." },
+      { title: "Communication", text: "Speak, listen, read and write with clarity and confidence through discussions, presentations and daily practice." },
+      { title: "Collaboration", text: "Learn together. Pair work, group projects and peer feedback teach students to share roles and respect every voice." },
+      { title: "Critical Thinking", text: "Ask why and how. Students question, compare, infer and justify answers with evidence rather than memorizing them." }
+    ],
+    aligned: "Aligned with the Single National Curriculum",
+    resolution: "Resolution of Year",
+    motto: "“Learn to Lead.”"
+  },
+  moduleSignatures: [
+    { label: "Prepared By", show: true },
+    { label: "Vice Principal", show: true },
+    { label: "Principal", show: true }
+  ],
+  // Main heads of every lesson. type "text" = one line, "rich" = full editor
+  moduleSections: [
+    { key: "topic", label: "Topic", type: "text", show: true, builtin: true },
+    { key: "time", label: "Time", type: "text", show: true, builtin: true },
+    { key: "aids", label: "A.V. Aids", type: "rich", show: true, builtin: true },
+    { key: "objectives", label: "Objectives", type: "rich", show: true, builtin: true },
+    { key: "pre", label: "Pre-teaching (Introduction)", type: "rich", show: true, builtin: true },
+    { key: "while", label: "While-teaching (Proceedings)", type: "rich", show: true, builtin: true },
+    { key: "post", label: "Post-teaching (Wrap-up)", type: "rich", show: true, builtin: true },
+    { key: "diaryCw", label: "Diary: CW", type: "text", show: true, builtin: true },
+    { key: "diaryHw", label: "Diary: HW", type: "text", show: true, builtin: true }
+  ],
   printTeacherName: true,
   printEmptyRows: true,
   teacherCanEditSubmitted: true

@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.7.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.8.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -96,7 +96,7 @@ export async function signOut() {
 
 // ---------------------------------------------------------------- local db helpers
 const LKEY = "sos_db_v1";
-const ldb = () => JSON.parse(localStorage.getItem(LKEY) || '{"settings":null,"sos":{},"roles":{}}');
+const ldb = () => JSON.parse(localStorage.getItem(LKEY) || '{"settings":null,"sos":{},"modules":{},"roles":{}}');
 const lsave = d => { localStorage.setItem(LKEY, JSON.stringify(d)); localListeners.forEach(f => f()); };
 const localListeners = new Set();
 window.addEventListener("storage", e => { if (e.key === LKEY) localListeners.forEach(f => f()); });
@@ -131,35 +131,43 @@ export async function saveSettings(s) {
   const d = ldb(); d.settings = s; lsave(d);
 }
 
-// ---------------------------------------------------------------- batches
-export function watchBatch(id, cb) {
+// ---------------------------------------------------------------- documents
+// Shared by "sos" (SOS sheets) and "modules" (class modules / lesson plans).
+export const DELETE = { __delete: true };
+const coll0 = c => c || "sos";
+const lcoll = (d, c) => (d[c] = d[c] || {});
+
+export function watchBatch(id, cb, coll) {
+  coll = coll0(coll);
   if (mode === "firebase") {
     const { F, db } = fb;
-    return F.onSnapshot(F.doc(db, "sos", id), { includeMetadataChanges: false }, snap => {
+    return F.onSnapshot(F.doc(db, coll, id), { includeMetadataChanges: false }, snap => {
       cb(snap.exists() ? snap.data() : null, snap.metadata.hasPendingWrites);
     }, err => { console.error(err); cb(null, false, err); });
   }
-  const fire = () => cb(ldb().sos[id] || null, false);
+  const fire = () => cb(lcoll(ldb(), coll)[id] || null, false);
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
 }
 
-// Creates the SOS if it doesn't exist. Returns "ok", or "taken" when the
-// SOS already belongs to another teacher (teachers can't open it).
-export async function ensureBatch(id, meta) {
+// Creates the document if it doesn't exist. Returns "ok", or "taken" when it
+// already belongs to another teacher (teachers can't open it).
+export async function ensureBatch(id, meta, coll) {
+  coll = coll0(coll);
   const owner = {
     createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
     teacherName: currentUser?.role === "teacher" ? (currentUser?.name || "") : ""
   };
+  const init = coll === "sos" ? { rows: {} } : { lessons: {} };
   if (mode === "firebase") {
     const { F, db } = fb;
-    const ref = F.doc(db, "sos", id);
+    const ref = F.doc(db, coll, id);
     try {
       await F.runTransaction(db, async tx => {
         const s = await tx.get(ref);
         if (!s.exists()) {
           tx.set(ref, {
-            ...meta, ...owner, rows: {}, status: "draft",
+            ...meta, ...owner, ...init, status: "draft",
             createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp(), updatedBy: owner.createdBy
           });
         }
@@ -171,51 +179,102 @@ export async function ensureBatch(id, meta) {
     return "ok";
   }
   const d = ldb();
-  const b = d.sos[id];
+  const c = lcoll(d, coll);
+  const b = c[id];
   if (!b) {
-    d.sos[id] = { ...meta, ...owner, rows: {}, status: "draft", createdAt: Date.now(), updatedAt: Date.now() };
+    c[id] = { ...meta, ...owner, ...init, status: "draft", createdAt: Date.now(), updatedAt: Date.now() };
     lsave(d);
   } else if (currentUser?.role === "teacher" && b.createdBy && b.createdBy !== currentUser.uid) return "taken";
   return "ok";
 }
 
 // changes: { "rows.w1u2.cw": "text", teacherName: "...", status: "submitted" }
-// Only changed cells are written, so teachers editing different cells at
-// the same time never overwrite each other's work.
-export async function updateBatch(id, changes) {
+// Only changed fields are written, so edits to different fields at the same
+// time never overwrite each other. Use DELETE as a value to remove a field.
+export async function updateBatch(id, changes, coll) {
+  coll = coll0(coll);
   if (mode === "firebase") {
     const { F, db } = fb;
-    return F.updateDoc(F.doc(db, "sos", id), {
-      ...changes, updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || ""
+    const ch = {};
+    for (const [k, v] of Object.entries(changes)) ch[k] = v === DELETE ? F.deleteField() : v;
+    return F.updateDoc(F.doc(db, coll, id), {
+      ...ch, updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || ""
     });
   }
   const d = ldb();
-  const b = d.sos[id]; if (!b) throw new Error("Batch not found");
-  for (const [k, v] of Object.entries(changes)) setPath(b, k, v);
+  const b = lcoll(d, coll)[id]; if (!b) throw new Error("Document not found");
+  for (const [k, v] of Object.entries(changes)) {
+    if (v === DELETE) {
+      const p = k.split("."); let o = b;
+      for (let i = 0; i < p.length - 1 && o; i++) o = o[p[i]];
+      if (o) delete o[p[p.length - 1]];
+    } else setPath(b, k, v);
+  }
   b.updatedAt = Date.now();
   lsave(d);
 }
 
-export async function deleteBatch(id) {
-  if (mode === "firebase") { const { F, db } = fb; return F.deleteDoc(F.doc(db, "sos", id)); }
-  const d = ldb(); delete d.sos[id]; lsave(d);
+export async function deleteBatch(id, coll) {
+  coll = coll0(coll);
+  if (mode === "firebase") { const { F, db } = fb; return F.deleteDoc(F.doc(db, coll, id)); }
+  const d = ldb(); delete lcoll(d, coll)[id]; lsave(d);
 }
 
-// ownerUid: when set, only that user's SOS (teachers see only their own).
-export function watchBatches(session, cb, ownerUid) {
+// ownerUid: when set, only that user's documents (teachers see only their own).
+export function watchBatches(session, cb, ownerUid, coll) {
+  coll = coll0(coll);
   if (mode === "firebase") {
     const { F, db } = fb;
     const where = [];
     if (session) where.push(F.where("session", "==", session));
     if (ownerUid) where.push(F.where("createdBy", "==", ownerUid));
-    const q = where.length ? F.query(F.collection(db, "sos"), ...where) : F.collection(db, "sos");
+    const q = where.length ? F.query(F.collection(db, coll), ...where) : F.collection(db, coll);
     return F.onSnapshot(q, snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
       err => { console.error(err); cb([], err); });
   }
-  const fire = () => cb(Object.entries(ldb().sos).map(([id, v]) => ({ id, ...v }))
+  const fire = () => cb(Object.entries(lcoll(ldb(), coll)).map(([id, v]) => ({ id, ...v }))
     .filter(b => (!session || b.session === session) && (!ownerUid || b.createdBy === ownerUid)));
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
+}
+
+// ---------------------------------------------------------------- module images
+// Images are stored as compressed data URLs in modules/{id}/images/{imgId}
+// (works on the free Firebase plan; each image is kept well under 1 MB).
+const imgCache = new Map();
+const IKEY = "sos_img_v1";
+export async function putImage(modId, dataUrl, info = {}) {
+  const imgId = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    await F.setDoc(F.doc(db, "modules", modId, "images", imgId), {
+      data: dataUrl, w: info.w || 0, h: info.h || 0,
+      createdBy: currentUser?.uid || "", createdAt: F.serverTimestamp()
+    });
+  } else {
+    const all = JSON.parse(localStorage.getItem(IKEY) || "{}");
+    all[modId + "/" + imgId] = dataUrl;
+    try { localStorage.setItem(IKEY, JSON.stringify(all)); }
+    catch { throw new Error("Demo storage is full. Images need the online (Firebase) mode."); }
+  }
+  imgCache.set(modId + "/" + imgId, dataUrl);
+  return imgId;
+}
+export async function getImage(modId, imgId) {
+  const key = modId + "/" + imgId;
+  if (imgCache.has(key)) return imgCache.get(key);
+  let url = "";
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    try {
+      const snap = await F.getDoc(F.doc(db, "modules", modId, "images", imgId));
+      url = snap.exists() ? snap.data().data : "";
+    } catch (e) { console.warn(e); }
+  } else {
+    url = JSON.parse(localStorage.getItem(IKEY) || "{}")[key] || "";
+  }
+  if (url) imgCache.set(key, url);
+  return url;
 }
 
 export function tsToMs(t) {

@@ -1,7 +1,8 @@
-import * as S from "./store.js?v=1.7.0";
-import { APP_VERSION } from "./version.js?v=1.7.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.7.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.7.0";
+import * as S from "./store.js?v=1.8.0";
+import { APP_VERSION } from "./version.js?v=1.8.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.8.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.8.0";
+import { initModules } from "./module.js?v=1.8.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -59,6 +60,10 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
   });
 }
 
+// ------------------------------------------------------------------ class modules
+let _M = null;
+const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible }));
+
 // ------------------------------------------------------------------ update check
 // Browsers cache files; when a new version is published, offer a refresh.
 async function checkForUpdate() {
@@ -110,6 +115,7 @@ function startApp() {
     } else if (st.view === "editor" && st.batch) {
       renderEditor(true);
     } else if (st.view === "home") renderHome();
+    else if (st.view === "modules") M().renderHome();
   });
 }
 function cleanupWatchers() {
@@ -120,15 +126,17 @@ function cleanupWatchers() {
 
 $("#logoutBtn").onclick = async () => {
   if (Object.keys(st.dirty).length) await flushSave();
+  await M().flush();
   await S.signOut();
 };
 $("#nav").addEventListener("click", async e => {
   const b = e.target.closest("[data-view]"); if (!b) return;
   if (Object.keys(st.dirty).length) await flushSave();
+  await M().flush();
   go(b.dataset.view);
 });
 window.addEventListener("beforeunload", e => {
-  if (Object.keys(st.dirty).length || st.saving) { e.preventDefault(); e.returnValue = ""; }
+  if (Object.keys(st.dirty).length || st.saving || (_M && _M.hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
 });
 
 function go(view) {
@@ -138,12 +146,14 @@ function go(view) {
   }
   if (view !== "list" && st.unsubList) { st.unsubList(); st.unsubList = null; }
   if (view !== "settings" && st.unsubRoles) { st.unsubRoles(); st.unsubRoles = null; }
+  if (_M && view !== st.view && (st.view === "modules" || st.view === "meditor")) _M.cleanup();
   st.view = view;
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === view));
-  if (view !== "editor") history.replaceState(null, "", "#" + view);
+  if (view !== "editor" && view !== "meditor") history.replaceState(null, "", "#" + view);
   document.body.dataset.view = view;
+  $$(".nav-btn").forEach(b => { if (view === "meditor" && b.dataset.view === "modules") b.classList.add("active"); });
   window.scrollTo(0, 0);
-  ({ home: renderHome, list: renderList, settings: renderSettings })[view]?.();
+  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderHome() })[view]?.();
 }
 
 // ------------------------------------------------------------------ login
@@ -272,13 +282,12 @@ function openBatch(id) {
   });
 }
 
-// Admin: edit anything. Coordinator: view, print and lock only.
-// Teacher: own SOS until it is printed/locked.
+// Admin: edit anything. Coordinator: view and print only.
+// Teacher: own SOS, any time (printing does not lock it).
 function canEdit(b = st.batch) {
   if (!b) return false;
   if (isAdmin()) return true;
   if (st.user.role === "coordinator") return false;
-  if (b.status === "locked") return false;
   if (b.status === "submitted" && !st.settings.teacherCanEditSubmitted) return false;
   return true;
 }
@@ -289,7 +298,7 @@ function getVal(path) {
 function textCols() { return st.settings.columns.filter(c => c.show && !["date", "week", "unit"].includes(c.key)); }
 
 function statusBadge(s) {
-  const m = { draft: ["Draft", "draft"], submitted: ["Submitted", "submitted"], locked: ["Printed / Locked", "locked"] };
+  const m = { draft: ["Draft", "draft"], submitted: ["Submitted", "submitted"], locked: ["Submitted", "submitted"] };
   const [l, c] = m[s] || m.draft;
   return `<span class="badge ${c}">${l}</span>`;
 }
@@ -350,7 +359,7 @@ function renderEditor(keepScroll) {
         <span class="chip"><b>Month</b> ${esc(b.month)}</span>
         ${b.teacherName ? `<span class="chip"><b>Teacher</b> ${esc(b.teacherName)}</span>` : ""}
       </div>
-      ${!editable && st.user.role !== "coordinator" ? `<div class="notice">${b.status === "locked" ? (b.printedAt ? "This SOS has been printed and is now locked. Only the Admin can make changes." : "This SOS is locked. Only the Admin can make changes.") : "Changes are not allowed after submission."}</div>` : ""}
+      ${!editable && st.user.role === "teacher" ? `<div class="notice">Changes are not allowed after submission. Please contact the Admin.</div>` : ""}
       <p class="hint">Fill in Day &amp; Date by hand on the printed sheet.</p>
       <div class="ed-tools">
         <button class="btn ghost sm" id="expandAll">Expand all</button>
@@ -365,7 +374,7 @@ function renderEditor(keepScroll) {
         <label>Teacher Name <span class="req">*</span>
           <input id="teacherName" placeholder="Teacher's full name" value="${esc(getVal("teacherName") || (st.user.role === "teacher" && b.createdBy === st.user.uid ? st.user.name : "") || "")}" ${editable && (isAdmin() || !st.user.name) ? "" : "readonly"} ${editable ? "" : "disabled"}>
         </label>
-        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, click Submit. Printing locks the SOS; after that only the Admin can edit it."}</div>
+        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, click Submit. You can still edit and print it any time."}</div>
       </div>
     </div>
   </section>
@@ -375,8 +384,6 @@ function renderEditor(keepScroll) {
       <button class="btn ghost" id="backBtn">← Back</button>
       <div class="ab-right">
         <button class="btn ghost" id="previewBtn">🖨 Print</button>
-        ${isAdmin() && b.status === "locked" ? `<button class="btn warn" id="unlockBtn">Unlock</button>` : ""}
-        ${isStaff() && b.status !== "locked" ? `<button class="btn dark" id="lockBtn">Lock</button>` : ""}
         ${editable ? `<button class="btn primary" id="submitBtn">${b.status === "draft" ? "Submit" : "Re-submit"}</button>` : ""}
       </div>
     </div>
@@ -410,16 +417,6 @@ function bindEditor() {
   $("#backBtn").onclick = async () => { await flushSave(); go("list"); };
   $("#previewBtn").onclick = async () => { await flushSave(); openPreview(st.batch, st.batchId); };
   $("#submitBtn") && ($("#submitBtn").onclick = submitFlow);
-  $("#lockBtn") && ($("#lockBtn").onclick = async () => {
-    await flushSave();
-    if (!(await confirmBox("Approve & Lock?", "Once locked, the teacher will not be able to edit this SOS. Only the Admin can unlock it.", "Lock"))) return;
-    await S.updateBatch(st.batchId, { status: "locked", lockedBy: st.user.email || "" });
-    toast("SOS locked ✓", "ok");
-  });
-  $("#unlockBtn") && ($("#unlockBtn").onclick = async () => {
-    await S.updateBatch(st.batchId, { status: "submitted", printedAt: null });
-    toast("SOS unlocked. The teacher can edit it again.", "ok");
-  });
 }
 function rememberOpen() {
   const open = $$(".week.open").map(w => +w.dataset.week);
@@ -460,7 +457,7 @@ async function flushSave() {
   } catch (e) {
     console.error(e);
     setSaveState("Save failed — retrying", "err");
-    toast(e.code === "permission-denied" ? "You don't have permission (the SOS may be locked)" : "Couldn't save. Retrying…", "err");
+    toast(e.code === "permission-denied" ? "You don't have permission to change this SOS" : "Couldn't save. Retrying…", "err");
     if (e.code !== "permission-denied") setTimeout(flushSave, 3000);
     else st.dirty = {};
   } finally { st.saving = false; }
@@ -513,7 +510,7 @@ async function submitFlow() {
 }
 
 // ------------------------------------------------------------------ excel export
-const STATUS_LABEL = { draft: "Draft", submitted: "Submitted", locked: "Printed / Locked" };
+const STATUS_LABEL = { draft: "Draft", submitted: "Submitted", locked: "Submitted" };
 function fmtTime(t) { const ms = S.tsToMs(t); return ms ? new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""; }
 function sortBatches(list) {
   const s = st.settings, ord = a => (a || []).map(x => x.name);
@@ -571,7 +568,7 @@ function renderList() {
       <select data-f="month">${opt(s.months.map(x => x.name), f.month, "All months")}</select>
       <select data-f="cls">${opt(s.classes.map(x => x.name), f.cls, "All classes")}</select>
       <select data-f="subject">${opt(s.subjects.map(x => x.name), f.subject, "All subjects")}</select>
-      <select data-f="status">${opt(["draft", "submitted", "locked"], f.status, "All status")}</select>
+      <select data-f="status">${opt(["draft", "submitted"], f.status, "All status")}</select>
       ${isStaff() ? `<input data-f="q" type="search" placeholder="Search teacher…" value="${esc(f.q || "")}">` : ""}
     </div>
     <div class="stats" id="stats"></div>
@@ -586,16 +583,16 @@ function renderList() {
     const q = (f.q || "").toLowerCase();
     const rows = all.filter(b =>
       (!f.month || b.month === f.month) && (!f.cls || b.cls === f.cls) &&
-      (!f.subject || b.subject === f.subject) && (!f.status || b.status === f.status) &&
+      (!f.subject || b.subject === f.subject) && (!f.status || (b.status === "locked" ? "submitted" : b.status || "draft") === f.status) &&
       (!q || (b.teacherName || "").toLowerCase().includes(q)))
       .sort((a, b) => (mo.indexOf(a.month) - mo.indexOf(b.month)) || (co.indexOf(a.cls) - co.indexOf(b.cls)) || (so.indexOf(a.subject) - so.indexOf(b.subject)));
     shown = rows;
-    const cnt = st2 => all.filter(b => (b.status || "draft") === st2).length;
+    const cnt = st2 => all.filter(b => ((b.status === "locked" ? "submitted" : b.status) || "draft") === st2).length;
     $("#stats").innerHTML = `
       <div class="stat"><b>${all.length}</b><span>Total</span></div>
       <div class="stat"><b>${cnt("draft")}</b><span>Draft</span></div>
       <div class="stat"><b>${cnt("submitted")}</b><span>Submitted</span></div>
-      <div class="stat"><b>${cnt("locked")}</b><span>Locked</span></div>`;
+      <div class="stat"><b>${all.filter(b => b.printedAt).length}</b><span>Printed</span></div>`;
     if (!rows.length) { $("#listBody").innerHTML = `<div class="empty card">No SOS found. Try changing the filters, or create a new SOS.</div>`; return; }
     $("#listBody").innerHTML = `<div class="blist">` + rows.map(b => {
       const t = S.tsToMs(b.updatedAt);
@@ -614,8 +611,6 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
-          ${isAdmin() && b.status === "locked" ? `<button class="btn sm ghost" data-unlock>Unlock</button>` : ""}
-          ${isStaff() && b.status !== "locked" ? `<button class="btn sm ghost" data-lock>Lock</button>` : ""}
           ${isAdmin() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
         </div>
       </div>`;
@@ -639,8 +634,6 @@ function renderList() {
     const id = item.dataset.id;
     const b = all.find(x => x.id === id);
     if (e.target.closest("[data-print]")) return openPreview(b, id);
-    if (e.target.closest("[data-lock]")) { await S.updateBatch(id, { status: "locked", lockedBy: st.user.email || "" }); return toast("Locked ✓", "ok"); }
-    if (e.target.closest("[data-unlock]")) { await S.updateBatch(id, { status: "submitted", printedAt: null }); return toast("Unlocked", "ok"); }
     if (e.target.closest("[data-del]")) {
       if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be permanently deleted. This cannot be undone.`, "Delete", true)) {
         await S.deleteBatch(id); toast("Deleted", "ok");
@@ -661,8 +654,6 @@ function timeAgo(ms) {
 // ------------------------------------------------------------------ print preview
 function openPreview(b, id) {
   if (!b) return;
-  // Teachers: printing locks their SOS (after that only the Admin can edit).
-  const locksOnPrint = st.user.role === "teacher" && b.status !== "locked";
   const html = renderSheet(b, st.settings);
   modal(`
     <div class="pv-head">
@@ -696,23 +687,8 @@ function openPreview(b, id) {
     $("#pvEmpty").onchange = draw;
     c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
     $("#doPrint").onclick = async () => {
-      if (locksOnPrint) {
-        const ok = await new Promise(res => {
-          const box = document.createElement("div");
-          box.className = "pv-confirm";
-          box.innerHTML = `<div class="pv-confirm-card"><h3>Print and lock this SOS?</h3><p class="muted">After printing, this SOS will be <b>locked</b> and you won't be able to edit it any more. Only the Admin can make changes after that.</p><div class="modal-actions"><button class="btn ghost" data-n>Cancel</button><button class="btn primary" data-y>Print &amp; Lock</button></div></div>`;
-          c.appendChild(box);
-          box.querySelector("[data-n]").onclick = () => { box.remove(); res(false); };
-          box.querySelector("[data-y]").onclick = () => { box.remove(); res(true); };
-        });
-        if (!ok) return;
-        try {
-          if (st.batchId === id) await flushSave();
-          const ch = { status: "locked", printedAt: S.getMode() === "local" ? Date.now() : new Date(), lockedBy: st.user.email || "" };
-          if (!b.submittedAt) ch.submittedAt = ch.printedAt;
-          if (!b.teacherName && st.user.name) ch.teacherName = st.user.name;
-          await S.updateBatch(id, ch);
-        } catch (e) { return toast("Could not lock the SOS: " + e.message, "err"); }
+      if (canEdit(b) && id) {
+        try { await S.updateBatch(id, { printedAt: S.getMode() === "local" ? Date.now() : new Date() }); } catch {}
       }
       const page = $("#pvScale .a4");
       const t = page.querySelector(".p-time"); if (t) t.textContent = "Printed on: " + printedOn();
@@ -736,7 +712,7 @@ function renderSettings() {
       <button class="btn primary" id="saveSet">Save Settings</button>
     </div>
     <div class="tabs" id="tabs">
-      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["users", "Users"], ["backup", "Backup"]]
+      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["module", "Class Module"], ["users", "Users"], ["backup", "Backup"]]
         .map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tabBody"></div>
@@ -775,7 +751,7 @@ function renderSettings() {
         </div>
         <label class="tgl"><input type="checkbox" data-k="printEmptyRows" ${s.printEmptyRows ? "checked" : ""}> Show empty units in the print (as in the standard format)</label>
         <label class="tgl"><input type="checkbox" data-k="printTeacherName" ${s.printTeacherName ? "checked" : ""}> Show the teacher's name on the print</label>
-        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Allow teachers to edit after submitting (until printed)</label>
+        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Allow teachers to edit after submitting</label>
       </div>`;
     if (t === "lists") body.innerHTML = `<div class="grid-2 top">${listEditor("sessions", "Sessions")}${listEditor("months", "Months")}${listEditor("classes", "Classes")}${listEditor("subjects", "Subjects")}</div>`;
     if (t === "columns") body.innerHTML = `
@@ -811,6 +787,58 @@ function renderSettings() {
         <form class="le-add" data-addsig><input placeholder="e.g. Head of Department Signature" required><button class="btn sm dark">Add</button></form>
       </div>`;
     if (t === "users") drawUsers();
+    if (t === "module") {
+      const cv = s.moduleCover;
+      body.innerHTML = `
+      <div class="grid-2 top">
+        <div class="card stack">
+          <h3>Cover page &amp; header/footer</h3>
+          <p class="muted">The cover page, header and footer are the same for every teacher. The year comes from the session.</p>
+          <label>Header name<input data-mk="moduleHeaderName" value="${esc(s.moduleHeaderName)}"></label>
+          <label>Focus title<input data-mc="focusTitle" value="${esc(cv.focusTitle)}"></label>
+          <label>Focus intro<textarea data-mc="focusIntro" rows="2">${esc(cv.focusIntro)}</textarea></label>
+          ${cv.cards.map((k, i) => `<div class="grid-2"><label>Box ${i + 1} title<input data-card="${i}" data-ck="title" value="${esc(k.title)}"></label><label>Box ${i + 1} text<textarea data-card="${i}" data-ck="text" rows="2">${esc(k.text)}</textarea></label></div>`).join("")}
+          <label>Curriculum line (year is added)<input data-mc="aligned" value="${esc(cv.aligned)}"></label>
+          <div class="grid-2">
+            <label>Footer line 1 (year is added)<input data-mc="resolution" value="${esc(cv.resolution)}"></label>
+            <label>Footer line 2<input data-mc="motto" value="${esc(cv.motto)}"></label>
+          </div>
+        </div>
+        <div class="stack">
+          <div class="card">
+            <div class="le-head"><h3>Lesson main heads</h3></div>
+            <div class="le" data-msecs>
+              ${s.moduleSections.map((c, i) => `
+                <div class="le-row ${c.show ? "" : "is-hidden"}" data-i="${i}">
+                  <input value="${esc(c.label)}" data-act="rename">
+                  <span class="tag">${c.type === "rich" ? "editor" : "one line"}</span>
+                  <button class="icon" data-act="up">↑</button>
+                  <button class="icon" data-act="down">↓</button>
+                  <button class="icon ${c.show ? "" : "off"}" data-act="hide" title="${c.show ? "Hide" : "Show"}">${c.show ? "👁" : "🚫"}</button>
+                  ${c.builtin ? `<span class="icon ph"></span>` : `<button class="icon danger-t" data-act="del">✕</button>`}
+                </div>`).join("")}
+            </div>
+            <form class="le-add" data-addmsec><input placeholder="New main head (e.g. Assessment)" required><button class="btn sm dark">Add</button></form>
+            <p class="hint">New heads get a full editor (text, lists, pictures). Hiding a head does not delete what teachers wrote.</p>
+          </div>
+          <div class="card">
+            <div class="le-head"><h3>Cover signatures</h3></div>
+            <div class="le" data-msigs>
+              ${s.moduleSignatures.map((g, i) => `
+                <div class="le-row ${g.show ? "" : "is-hidden"}" data-i="${i}">
+                  <input value="${esc(g.label)}" data-act="rename">
+                  <button class="icon" data-act="up">↑</button>
+                  <button class="icon" data-act="down">↓</button>
+                  <button class="icon ${g.show ? "" : "off"}" data-act="hide">${g.show ? "👁" : "🚫"}</button>
+                  <button class="icon danger-t" data-act="del">✕</button>
+                </div>`).join("")}
+            </div>
+            <form class="le-add" data-addmsig><input placeholder="e.g. Coordinator" required><button class="btn sm dark">Add</button></form>
+            <p class="hint">The teacher's name is printed above the first signature.</p>
+          </div>
+        </div>
+      </div>`;
+    }
     if (t === "backup") body.innerHTML = `
       <div class="grid-2 top">
         <div class="card stack">
@@ -841,7 +869,7 @@ function renderSettings() {
             <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (lowercase letters and numbers)"></label>
             <label>Role<select name="role">
               <option value="teacher">Teacher: own SOS only; create, edit, submit, print</option>
-              <option value="coordinator">Coordinator: view and print all SOS, lock</option>
+              <option value="coordinator">Coordinator: view and print all SOS and modules</option>
               <option value="admin">Admin: everything, including settings and users</option></select></label>
             ${fbMode ? `<label>Password (at least 6 characters)<input name="password" type="text" minlength="6" placeholder="Required for new users"></label>
             <p class="hint">To change only the role or name of an existing user, leave the password blank.</p>` : ""}
@@ -854,12 +882,11 @@ function renderSettings() {
           <p class="hint">Click ✕ to remove a user's access immediately. If someone forgets their password, remove them and create a new username.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
-            <tr><td>Sees only own SOS</td><td>✓</td><td>—</td><td>—</td></tr>
-            <tr><td>Sees all SOS</td><td>—</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Create / edit SOS</td><td>Own, until printed</td><td>—</td><td>✓</td></tr>
-            <tr><td>Print</td><td>✓ (locks it)</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Lock SOS</td><td>—</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Unlock / edit locked SOS</td><td>—</td><td>—</td><td>✓</td></tr>
+            <tr><td>Sees only own SOS & modules</td><td>✓</td><td>—</td><td>—</td></tr>
+            <tr><td>Sees everyone's SOS & modules</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Create / edit SOS & modules</td><td>Own only</td><td>—</td><td>✓</td></tr>
+            <tr><td>Print</td><td>✓</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Edit other teachers' work</td><td>—</td><td>—</td><td>✓</td></tr>
             <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
             <tr><td>Settings & Users</td><td>—</td><td>—</td><td>✓</td></tr>
           </table>
@@ -952,6 +979,28 @@ function renderSettings() {
         e.preventDefault();
         const v = e.target.querySelector("input").value.trim(); if (!v) return;
         s.signatures.push({ label: v, show: true }); markUnsaved(); draw(t);
+      };
+    }
+    $$("[data-mk]", body).forEach(el => el.addEventListener("input", () => { s[el.dataset.mk] = el.value; markUnsaved(); }));
+    $$("[data-mc]", body).forEach(el => el.addEventListener("input", () => { s.moduleCover[el.dataset.mc] = el.value; markUnsaved(); }));
+    $$("[data-card]", body).forEach(el => el.addEventListener("input", () => { s.moduleCover.cards[+el.dataset.card][el.dataset.ck] = el.value; markUnsaved(); }));
+    const msc = $("[data-msecs]", body);
+    if (msc) {
+      rowOps(s.moduleSections, msc, "label", "show");
+      $("[data-addmsec]").onsubmit = e => {
+        e.preventDefault();
+        const v = e.target.querySelector("input").value.trim(); if (!v) return;
+        s.moduleSections.push({ key: "x" + Date.now().toString(36), label: v, type: "rich", show: true, builtin: false });
+        markUnsaved(); draw(t);
+      };
+    }
+    const msg = $("[data-msigs]", body);
+    if (msg) {
+      rowOps(s.moduleSignatures, msg, "label", "show");
+      $("[data-addmsig]").onsubmit = e => {
+        e.preventDefault();
+        const v = e.target.querySelector("input").value.trim(); if (!v) return;
+        s.moduleSignatures.push({ label: v, show: true }); markUnsaved(); draw(t);
       };
     }
     const withAll = fn => {

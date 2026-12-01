@@ -1,7 +1,7 @@
 rules_version = '2';
 // Only users with a document in "roles" can read or write data.
-// Teachers see and edit only their own SOS, until it is printed (locked).
-// Coordinators can view all SOS and lock them. Admins can do everything.
+// Teachers see and edit only their own SOS sheets and class modules.
+// Coordinators can view and print everything. Admins can do everything.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -26,7 +26,7 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // SOS sheets
+    // SOS sheets: teachers see and edit only their own (any time)
     match /sos/{batchId} {
       function isOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
@@ -39,20 +39,46 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid;
 
       allow update: if isAdmin()
-        // Coordinator: may only lock
-        || (isStaff()
-            && request.resource.data.status == 'locked'
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['status', 'lockedBy', 'updatedAt', 'updatedBy']))
-        // Teacher: own SOS, not yet locked; may submit or lock it by printing
         || (isMember()
             && isOwner()
-            && resource.data.status != 'locked'
             && request.resource.data.status in ['draft', 'submitted', 'locked']
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'printedAt', 'lockedBy', 'updatedAt', 'updatedBy']));
+                 .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'printedAt', 'updatedAt', 'updatedBy']));
 
       allow delete: if isAdmin();
+    }
+
+    // Class modules (lesson plans): same ownership rules as SOS
+    match /modules/{modId} {
+      function isModOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
+
+      allow get: if isStaff() || (isMember() && (resource == null || isModOwner()));
+      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+
+      allow create: if isMember()
+        && request.resource.data.status == 'draft'
+        && request.resource.data.createdBy == request.auth.uid;
+
+      allow update: if isAdmin()
+        || (isMember()
+            && isModOwner()
+            && request.resource.data.status in ['draft', 'submitted']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['lessons', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
+
+      allow delete: if isAdmin();
+
+      // Pictures used in the module
+      match /images/{imgId} {
+        function ownsModule() {
+          return get(/databases/$(database)/documents/modules/$(modId)).data.createdBy == request.auth.uid;
+        }
+        allow read: if isStaff() || (isMember() && ownsModule());
+        allow create: if (isAdmin() || (isMember() && ownsModule()))
+          && request.resource.data.data is string
+          && request.resource.data.data.size() < 1000000;
+        allow delete: if isAdmin() || (isMember() && ownsModule());
+      }
     }
   }
 }
