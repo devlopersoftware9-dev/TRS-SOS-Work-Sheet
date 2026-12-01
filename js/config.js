@@ -1,9 +1,8 @@
 // =====================================================================
 //  FIREBASE CONFIG
-//  Firebase console > Project settings > General > "Your apps" > Web app
-//  se apni config yahan paste karein.
-//  Agar apiKey khaali ho to app "Demo Mode" mein chalti hai
-//  (data sirf isi browser mein save hota hai).
+//  Paste your config from Firebase console > Project settings > General >
+//  "Your apps" > Web app.
+//  If apiKey is empty the app runs in Demo mode (data stays in this browser).
 // =====================================================================
 export const firebaseConfig = {
   apiKey: "AIzaSyAHpddLdjy02sdnvKtjvnl5wO5pbaJCCn8",
@@ -14,12 +13,12 @@ export const firebaseConfig = {
   appId: "1:718250800723:web:06135f47224d5ab1eaf8a6"
 };
 
-// Teachers sirf username likhein (e.g. "sana") — andar se ye email ban jata hai:
-// sana@trs-sos.app  (asal email ki zaroorat nahi)
+// Users sign in with a username (e.g. "sana"), which maps internally to
+// sana@trs-sos.app (no real email address needed).
 export const USERNAME_DOMAIN = "trs-sos.app";
 
-// Default settings — pehli dafa app chalne par yahi settings database mein
-// save ho jati hain. Baad mein Admin > Settings se sab change ho sakta hai.
+// Default settings, saved to the database the first time an admin signs in.
+// Everything can be changed later from Settings.
 export const DEFAULT_SETTINGS = {
   schoolName: "The Royal School Gojra",
   subtitle: "",

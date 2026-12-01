@@ -1,6 +1,6 @@
-// A4 print sheet — Excel format jaisa:
+// A4 print sheet matching the school's Excel format:
 // School name → Subject / Class / Month → table (Day & Date, Week, Unit, Class Work, Home Work) → Signatures
-// Har teacher ka print bilkul ek jaisa: same fonts, same row height, same column widths.
+// Every teacher's print looks identical: same fonts, row height and column widths.
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const nl = s => esc(String(s ?? "").trim()).replace(/\n/g, "<br>");
 const pad = n => String(n).padStart(2, "0");
@@ -9,7 +9,7 @@ export function renderSheet(b, s, opts = {}) {
   const printEmpty = opts.printEmptyRows ?? s.printEmptyRows;
   const cols = s.columns.filter(c => c.show);
   const textCols = cols.filter(c => !["date", "week", "unit"].includes(c.key));
-  // Fixed narrow columns; baqi jagah text columns mein barabar
+  // Fixed narrow columns; remaining width split equally between text columns
   const fixed = { date: 15, week: 9, unit: 5.5 };
   const used = cols.reduce((a, c) => a + (fixed[c.key] || 0), 0);
   const tw = textCols.length ? (100 - used) / textCols.length : 0;
@@ -29,7 +29,7 @@ export function renderSheet(b, s, opts = {}) {
       body += `<tr class="${i === 0 ? "wk-start" : ""}">` + cols.map(c => {
         if (c.key === "week") return i === 0 ? `<td class="c-week" rowspan="${units.length}">Week ${pad(w)}</td>` : "";
         if (c.key === "unit") return `<td class="c-unit"><div class="cell"><span>${u}</span></div></td>`;
-        // Day & Date: print ke baad teacher khud haath se likhegi — khaali
+        // Day & Date is left blank for teachers to fill in by hand
         if (c.key === "date") return `<td class="c-date"><div class="cell"></div></td>`;
         return `<td class="c-text"><div class="cell"><span>${nl(r[c.key])}</span></div></td>`;
       }).join("") + `</tr>`;
@@ -67,9 +67,9 @@ export function renderSheet(b, s, opts = {}) {
   </div>`;
 }
 
-// Ek A4 page mein fit:
-// 1) Sab rows ki height barabar — page ki khaali jagah rows mein baant di jati hai.
-// 2) Poori table ka ek hi font size — itna ke har cell ka text uski row mein aa jaye.
+// Fit on one A4 page:
+// 1) All rows get equal height; spare page space is shared between rows.
+// 2) One font size for the whole table, small enough for every cell to fit its row.
 export function fitSheet(page) {
   if (!page) return;
   const sheet = page.querySelector(".sheet");
@@ -79,20 +79,20 @@ export function fitSheet(page) {
   const set = (k, v) => sheet.style.setProperty(k, v);
   sheet.style.transform = ""; sheet.style.width = "";
 
-  // Row height: sab rows 5mm par rakh kar baqi jagah naapein, phir barabar baant dein
+  // Row height: measure at 5mm per row, then share out the spare space
   set("--rh", "5mm"); set("--fs", "10pt");
   const spare = (maxH - sheet.scrollHeight) / mm;
   let rh = Math.max(5, Math.min(13, 5 + spare / n - 0.05));
   set("--rh", rh.toFixed(2) + "mm");
   while (sheet.scrollHeight > maxH && rh > 5) { rh -= 0.1; set("--rh", rh.toFixed(2) + "mm"); }
 
-  // Font: 10pt se shuru, jab tak koi cell overflow kare chhota karein (kam az kam 7.5pt)
+  // Font: start at 10pt and shrink while any cell overflows (minimum 7.5pt)
   const spans = [...sheet.querySelectorAll(".c-text .cell")];
   const overflow = () => spans.some(c => c.firstElementChild && c.firstElementChild.offsetHeight > c.clientHeight + 0.5);
   let fs = 10;
   while (overflow() && fs > 7.5) { fs -= 0.25; set("--fs", fs + "pt"); }
   if (overflow()) {
-    // Bohat lamba text: sirf us row ko barhne dein, phir poora page scale
+    // Very long text: let rows grow, then scale the page to fit
     sheet.classList.add("grow");
     if (sheet.scrollHeight > maxH) {
       const k = maxH / sheet.scrollHeight;

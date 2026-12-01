@@ -1,5 +1,6 @@
 import * as S from "./store.js";
 import { renderSheet, fitSheet } from "./print.js";
+import { buildXlsx, downloadBlob } from "./xlsx.js";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -12,7 +13,7 @@ const st = {
   unsubBatch: null,
   unsubList: null,
   unsubRoles: null,
-  dirty: {},          // path -> value (abhi save nahi hua)
+  dirty: {},          // path -> value (not saved yet)
   saving: false,
   saveTimer: null,
   lastSel: JSON.parse(localStorage.getItem("sos_last_sel") || "{}"),
@@ -63,7 +64,7 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
   $("#demoBanner").hidden = mode !== "local";
   S.onAuth((u, reason) => {
     st.user = u;
-    if (!u) { cleanupWatchers(); renderLogin(); if (reason === "no-role") toast("Is account ko abhi access nahi diya gaya — Admin se rabta karein", "err"); return; }
+    if (!u) { cleanupWatchers(); renderLogin(); if (reason === "no-role") toast("This account has not been given access yet. Please contact the Admin.", "err"); return; }
     startApp();
   });
 })();
@@ -137,12 +138,12 @@ function renderLogin() {
     </div>
     <div class="card login-card">
       <h2>Login</h2>
-      <p class="muted">Teachers, Coordinators aur Admin — apna username aur password likhein.</p>
+      <p class="muted">Teachers, coordinators and admins: sign in with your username and password.</p>
       <form id="loginForm" class="stack">
         <label>Username<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. sana"></label>
         <label>Password<input type="password" name="password" required autocomplete="current-password" placeholder="••••••••"></label>
         <button class="btn primary block lg" type="submit">Login →</button>
-        ${S.getMode() === "local" ? `<p class="hint">Demo mode: username <b>admin</b> likhein to Admin, koi aur naam to Teacher. Password kuch bhi.</p>` : `<p class="hint">Username/password nahi hai? School Admin se lein.</p>`}
+        ${S.getMode() === "local" ? `<p class="hint">Demo mode: use username <b>admin</b> for Admin, any other name for Teacher. Any password works.</p>` : `<p class="hint">Don't have a username? Ask the school Admin.</p>`}
       </form>
     </div>
   </section>`;
@@ -156,10 +157,10 @@ function renderLogin() {
 }
 function authError(e) {
   const c = e?.code || "";
-  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Email ya password ghalat hai";
-  if (c.includes("operation-not-allowed")) return "Firebase mein Email/Password login enable nahi hai (README dekhein)";
-  if (c.includes("too-many-requests")) return "Bohat dafa ghalat koshish — thori der baad try karein";
-  if (c.includes("network")) return "Internet connection check karein";
+  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Incorrect username or password";
+  if (c.includes("operation-not-allowed")) return "Email/Password sign-in is not enabled in Firebase (see README)";
+  if (c.includes("too-many-requests")) return "Too many failed attempts. Please try again later.";
+  if (c.includes("network")) return "Please check your internet connection";
   return e?.message || "Login failed";
 }
 
@@ -174,7 +175,7 @@ function renderHome() {
   <section class="container narrow">
     <div class="page-head">
       <h1>New / Open SOS</h1>
-      <p class="muted">Session, Class, Subject aur Month select karein. Agar is combination ki SOS pehle se bani hui hai to wohi khul jayegi — duplicate nahi banegi.</p>
+      <p class="muted">Select the session, class, subject and month. If an SOS already exists for this combination, it will open instead of creating a duplicate.</p>
     </div>
     <form class="card stack" id="selForm">
       <div class="grid-2">
@@ -186,12 +187,12 @@ function renderHome() {
       <button class="btn primary block lg" type="submit">Open SOS Sheet →</button>
     </form>
     <div class="tips card soft">
-      <b>Kaise kaam karta hai:</b>
+      <b>How it works</b>
       <ol>
-        <li>Upar se Class, Subject aur Month select karein.</li>
-        <li>Har week ke units mein Class Work aur Home Work likhein — sab kuch khud-ba-khud save hota rehta hai.</li>
-        <li>Aakhir mein apna naam likh kar <b>Submit</b> karein.</li>
-        <li>Baad mein changes ke liye <b>Saved SOS</b> se wahi batch khol lein, aur <b>Print</b> se A4 par nikal lein.</li>
+        <li>Select the class, subject and month above.</li>
+        <li>Enter the class work and homework for each unit. Your work is saved automatically as you type.</li>
+        <li>When you're done, enter your name and click <b>Submit</b>.</li>
+        <li>To make changes later, open it again from <b>Saved SOS</b>. Use <b>Print</b> to print it on A4.</li>
       </ol>
     </div>
   </section>`;
@@ -206,7 +207,7 @@ function renderHome() {
       await S.ensureBatch(id, { session: f.session, month: f.month, cls: f.cls, subject: f.subject });
       openBatch(id);
     } catch (err) {
-      console.error(err); toast("Open nahi ho saka: " + (err.message || err), "err");
+      console.error(err); toast("Could not open: " + (err.message || err), "err");
       btn.disabled = false; btn.textContent = "Open SOS Sheet →";
     }
   };
@@ -223,8 +224,8 @@ function openBatch(id) {
   st.unsubBatch = S.watchBatch(id, (b, pending, err) => {
     if (err) { $("#view").innerHTML = `<div class="container"><div class="card">Load error: ${esc(err.message)}</div></div>`; return; }
     if (!b) {
-      if (first) $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>SOS nahi mili</h3><p class="muted">Ho sakta hai ye delete ho chuki ho.</p><button class="btn primary" onclick="location.hash='home';location.reload()">Back</button></div></div>`;
-      else { toast("Ye SOS delete kar di gayi", "err"); go("list"); }
+      if (first) $("#view").innerHTML = `<div class="container narrow"><div class="card"><h3>SOS not found</h3><p class="muted">It may have been deleted.</p><button class="btn primary" onclick="location.hash='home';location.reload()">Back</button></div></div>`;
+      else { toast("This SOS has been deleted", "err"); go("list"); }
       return;
     }
     st.batch = b;
@@ -308,8 +309,8 @@ function renderEditor(keepScroll) {
         <span class="chip"><b>Month</b> ${esc(b.month)}</span>
         ${b.teacherName ? `<span class="chip"><b>Teacher</b> ${esc(b.teacherName)}</span>` : ""}
       </div>
-      ${!editable ? `<div class="notice">${b.status === "locked" ? "Ye SOS approve/lock ho chuki hai. Changes ke liye Coordinator ya Admin se unlock karwayein." : "Submit hone ke baad changes ki ijazat nahi hai."}</div>` : ""}
-      <p class="hint">Day &amp; Date print nikalne ke baad haath se likhein.</p>
+      ${!editable ? `<div class="notice">${b.status === "locked" ? "This SOS has been approved and locked. Ask a coordinator or admin to unlock it if you need to make changes." : "Changes are not allowed after submission."}</div>` : ""}
+      <p class="hint">Fill in Day &amp; Date by hand on the printed sheet.</p>
       <div class="ed-tools">
         <button class="btn ghost sm" id="expandAll">Expand all</button>
         <button class="btn ghost sm" id="collapseAll">Collapse all</button>
@@ -321,9 +322,9 @@ function renderEditor(keepScroll) {
     <div class="card submit-card">
       <div class="grid-2">
         <label>Teacher Name <span class="req">*</span>
-          <input id="teacherName" placeholder="Apna poora naam likhein" value="${esc(getVal("teacherName") || st.user.name || "")}" ${editable ? "" : "disabled"}>
+          <input id="teacherName" placeholder="Enter your full name" value="${esc(getVal("teacherName") || st.user.name || "")}" ${editable ? "" : "disabled"}>
         </label>
-        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "Kaam mukammal hone par apna naam likh kar Submit karein."}</div>
+        <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, enter your name and click Submit."}</div>
       </div>
     </div>
   </section>
@@ -371,7 +372,7 @@ function bindEditor() {
   $("#submitBtn") && ($("#submitBtn").onclick = submitFlow);
   $("#lockBtn") && ($("#lockBtn").onclick = async () => {
     await flushSave();
-    if (!(await confirmBox("Approve & Lock?", "Lock hone ke baad teacher is SOS mein changes nahi kar sakegi.", "Lock"))) return;
+    if (!(await confirmBox("Approve & Lock?", "Once locked, the teacher will not be able to edit this SOS.", "Lock"))) return;
     await S.updateBatch(st.batchId, { status: "locked", lockedBy: st.user.email || "" });
     toast("SOS locked ✓", "ok");
   });
@@ -419,13 +420,13 @@ async function flushSave() {
   } catch (e) {
     console.error(e);
     setSaveState("Save failed — retrying", "err");
-    toast(e.code === "permission-denied" ? "Permission nahi hai (SOS lock ho sakti hai)" : "Save nahi hua, dobara koshish…", "err");
+    toast(e.code === "permission-denied" ? "You don't have permission (the SOS may be locked)" : "Couldn't save. Retrying…", "err");
     if (e.code !== "permission-denied") setTimeout(flushSave, 3000);
     else st.dirty = {};
   } finally { st.saving = false; }
 }
 
-// Dosre teacher/device ki changes live dikhana — jo field aap likh rahe hain usko nahi chherta
+// Show live changes from other teachers/devices without touching the field being edited
 function applyRemote(b) {
   if (st.renderedStatus !== b.status) return renderEditor(true);
   const active = document.activeElement;
@@ -448,7 +449,7 @@ async function submitFlow() {
   const name = tn.value.trim();
   if (!name) {
     tn.focus(); tn.classList.add("invalid"); setTimeout(() => tn.classList.remove("invalid"), 1500);
-    toast("Submit se pehle apna naam likhein", "err");
+    toast("Please enter your name before submitting", "err");
     tn.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
@@ -457,7 +458,7 @@ async function submitFlow() {
   for (let w = 1; w <= st.settings.weeks; w++) for (let u = 1; u <= st.settings.unitsPerWeek; u++)
     if (cols.some(c => String(getVal(`rows.${rk(w, u)}.${c.key}`)).trim())) filled++;
   const ok = await confirmBox("Submit SOS?",
-    `<b>${esc(st.batch.cls)} · ${esc(st.batch.subject)} · ${esc(st.batch.month)}</b><br>Teacher: <b>${esc(name)}</b><br>${filled} units filled.<br><br>Submit ke baad bhi aap "Saved SOS" se isay khol kar changes kar sakti hain${st.settings.teacherCanEditSubmitted ? "" : " (agar admin ijazat de)"}.`, "Submit");
+    `<b>${esc(st.batch.cls)} · ${esc(st.batch.subject)} · ${esc(st.batch.month)}</b><br>Teacher: <b>${esc(name)}</b><br>${filled} units filled.<br><br>You can still open it from Saved SOS and make changes after submitting${st.settings.teacherCanEditSubmitted ? "" : " (if the admin allows it)"}.`, "Submit");
   if (!ok) return;
   st.dirty.teacherName = name;
   await flushSave();
@@ -466,8 +467,46 @@ async function submitFlow() {
       status: "submitted", teacherName: name,
       submittedAt: S.getMode() === "local" ? Date.now() : new Date()
     });
-    toast("SOS submit ho gayi ✓", "ok");
+    toast("SOS submitted ✓", "ok");
   } catch (e) { toast("Submit failed: " + e.message, "err"); }
+}
+
+// ------------------------------------------------------------------ excel export
+const STATUS_LABEL = { draft: "Draft", submitted: "Submitted", locked: "Approved / Locked" };
+function fmtTime(t) { const ms = S.tsToMs(t); return ms ? new Date(ms).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : ""; }
+function sortBatches(list) {
+  const s = st.settings, ord = a => (a || []).map(x => x.name);
+  const se = ord(s.sessions), mo = ord(s.months), co = ord(s.classes), so = ord(s.subjects);
+  const ix = (arr, v) => { const i = arr.indexOf(v); return i < 0 ? 999 : i; };
+  return [...list].sort((a, b) => (ix(se, a.session) - ix(se, b.session)) || (ix(mo, a.month) - ix(mo, b.month)) ||
+    (ix(co, a.cls) - ix(co, b.cls)) || (ix(so, a.subject) - ix(so, b.subject)));
+}
+function exportExcel(list, filename) {
+  const s = st.settings;
+  const cols = textCols();
+  const batches = sortBatches(list);
+  if (!batches.length) return toast("Nothing to export", "err");
+  const total = s.weeks * s.unitsPerWeek;
+  const summary = [["Session", "Month", "Class", "Subject", "Teacher", "Status", "Units filled", "Total units", "Last updated", "Submitted on"]];
+  const data = [["Session", "Month", "Class", "Subject", "Teacher", "Status", "Week", "Unit", ...cols.map(c => c.label)]];
+  for (const b of batches) {
+    let n = 0;
+    for (let w = 1; w <= s.weeks; w++) for (let u = 1; u <= s.unitsPerWeek; u++) {
+      const r = b.rows?.[rk(w, u)] || {};
+      const vals = cols.map(c => String(r[c.key] || "").trim());
+      if (vals.some(Boolean)) {
+        n++;
+        data.push([b.session, b.month, b.cls, b.subject, b.teacherName || "", STATUS_LABEL[b.status] || "Draft", weekLabel(w), u, ...vals]);
+      }
+    }
+    summary.push([b.session, b.month, b.cls, b.subject, b.teacherName || "", STATUS_LABEL[b.status] || "Draft", n, total, fmtTime(b.updatedAt), fmtTime(b.submittedAt)]);
+  }
+  const blob = buildXlsx([
+    { name: "Summary", rows: summary, widths: [11, 12, 12, 18, 22, 18, 12, 11, 20, 20] },
+    { name: "SOS Data", rows: data, widths: [11, 12, 12, 18, 22, 18, 10, 7, ...cols.map(() => 45)] }
+  ]);
+  downloadBlob(blob, filename);
+  toast(`Excel downloaded: ${batches.length} SOS ✓`, "ok");
 }
 
 // ------------------------------------------------------------------ list
@@ -480,8 +519,11 @@ function renderList() {
   $("#view").innerHTML = `
   <section class="container">
     <div class="page-head row">
-      <div><h1>Saved SOS</h1><p class="muted">Sab saved batches — open, edit ya print karein.</p></div>
-      <button class="btn primary" data-new>＋ New SOS</button>
+      <div><h1>Saved SOS</h1><p class="muted">All saved SOS sheets. Open, edit or print them.</p></div>
+      <div class="head-actions">
+        <button class="btn ghost" data-xlsx>⬇ Export Excel</button>
+        <button class="btn primary" data-new>＋ New SOS</button>
+      </div>
     </div>
     <div class="card filters">
       <select data-f="session">${sessions.map(v => `<option ${v === f.session ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
@@ -495,7 +537,8 @@ function renderList() {
     <div id="listBody"><div class="loading">Loading…</div></div>
   </section>`;
   $("[data-new]").onclick = () => go("home");
-  let all = [];
+  let all = [], shown = [];
+  $("[data-xlsx]").onclick = () => exportExcel(shown, `SOS ${f.session}${f.month ? " " + f.month : ""}${f.cls ? " " + f.cls : ""}${f.subject ? " " + f.subject : ""}.xlsx`);
   const draw = () => {
     const ord = arr => (arr || []).map(x => x.name);
     const mo = ord(s.months), co = ord(s.classes), so = ord(s.subjects);
@@ -505,13 +548,14 @@ function renderList() {
       (!f.subject || b.subject === f.subject) && (!f.status || b.status === f.status) &&
       (!q || (b.teacherName || "").toLowerCase().includes(q)))
       .sort((a, b) => (mo.indexOf(a.month) - mo.indexOf(b.month)) || (co.indexOf(a.cls) - co.indexOf(b.cls)) || (so.indexOf(a.subject) - so.indexOf(b.subject)));
+    shown = rows;
     const cnt = st2 => all.filter(b => (b.status || "draft") === st2).length;
     $("#stats").innerHTML = `
       <div class="stat"><b>${all.length}</b><span>Total</span></div>
       <div class="stat"><b>${cnt("draft")}</b><span>Draft</span></div>
       <div class="stat"><b>${cnt("submitted")}</b><span>Submitted</span></div>
       <div class="stat"><b>${cnt("locked")}</b><span>Locked</span></div>`;
-    if (!rows.length) { $("#listBody").innerHTML = `<div class="empty card">Koi SOS nahi mili. Filters change karein ya New SOS banayein.</div>`; return; }
+    if (!rows.length) { $("#listBody").innerHTML = `<div class="empty card">No SOS found. Try changing the filters, or create a new SOS.</div>`; return; }
     $("#listBody").innerHTML = `<div class="blist">` + rows.map(b => {
       const t = S.tsToMs(b.updatedAt);
       const cols = textCols();
@@ -556,7 +600,7 @@ function renderList() {
     if (e.target.closest("[data-lock]")) { await S.updateBatch(id, { status: "locked", lockedBy: st.user.email || "" }); return toast("Locked ✓", "ok"); }
     if (e.target.closest("[data-unlock]")) { await S.updateBatch(id, { status: "submitted" }); return toast("Unlocked", "ok"); }
     if (e.target.closest("[data-del]")) {
-      if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> hamesha ke liye delete ho jayegi. Ye wapas nahi aa sakti.`, "Delete", true)) {
+      if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be permanently deleted. This cannot be undone.`, "Delete", true)) {
         await S.deleteBatch(id); toast("Deleted", "ok");
       }
       return;
@@ -625,7 +669,7 @@ function renderSettings() {
   $("#view").innerHTML = `
   <section class="container">
     <div class="page-head row">
-      <div><h1>Settings</h1><p class="muted">Lists, form ke columns, signatures aur users/roles — sab yahan se control karein.</p></div>
+      <div><h1>Settings</h1><p class="muted">Manage lists, form columns, signatures and users.</p></div>
       <button class="btn primary" id="saveSet">Save Settings</button>
     </div>
     <div class="tabs" id="tabs">
@@ -652,7 +696,7 @@ function renderSettings() {
           </div>`).join("")}
       </div>
       <form class="le-add" data-add="${key}"><input placeholder="Add new…" required><button class="btn sm dark">Add</button></form>
-      <p class="hint">Hidden items teachers ke dropdown mein nazar nahi aate, magar purani SOS mein mehfooz rehte hain.</p>
+      <p class="hint">Hidden items don't appear in teachers' dropdowns, but existing SOS sheets keep them.</p>
     </div>`;
 
   const draw = t => {
@@ -662,13 +706,13 @@ function renderSettings() {
     if (t === "general") body.innerHTML = `
       <div class="card stack">
         <div class="grid-2">
-          <label>School Name (print par sab se upar)<input data-k="schoolName" value="${esc(s.schoolName)}"></label>
+          <label>School name (shown at the top of the print)<input data-k="schoolName" value="${esc(s.schoolName)}"></label>
           <label>Weeks per month<input type="number" min="1" max="6" data-k="weeks" value="${s.weeks}"></label>
           <label>Units per week<input type="number" min="1" max="12" data-k="unitsPerWeek" value="${s.unitsPerWeek}"></label>
         </div>
-        <label class="tgl"><input type="checkbox" data-k="printEmptyRows" ${s.printEmptyRows ? "checked" : ""}> Print mein khaali units bhi dikhayein (format jaisa)</label>
-        <label class="tgl"><input type="checkbox" data-k="printTeacherName" ${s.printTeacherName ? "checked" : ""}> Print par Teacher ka naam dikhayein</label>
-        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Submit ke baad bhi teacher changes kar sake (lock hone tak)</label>
+        <label class="tgl"><input type="checkbox" data-k="printEmptyRows" ${s.printEmptyRows ? "checked" : ""}> Show empty units in the print (as in the standard format)</label>
+        <label class="tgl"><input type="checkbox" data-k="printTeacherName" ${s.printTeacherName ? "checked" : ""}> Show the teacher's name on the print</label>
+        <label class="tgl"><input type="checkbox" data-k="teacherCanEditSubmitted" ${s.teacherCanEditSubmitted ? "checked" : ""}> Allow teachers to edit after submitting (until locked)</label>
       </div>`;
     if (t === "lists") body.innerHTML = `<div class="grid-2 top">${listEditor("sessions", "Sessions")}${listEditor("months", "Months")}${listEditor("classes", "Classes")}${listEditor("subjects", "Subjects")}</div>`;
     if (t === "columns") body.innerHTML = `
@@ -686,7 +730,7 @@ function renderSettings() {
             </div>`).join("")}
         </div>
         <form class="le-add" data-addcol><input placeholder="New column (e.g. Activity, Resources)" required><button class="btn sm dark">Add Column</button></form>
-        <p class="hint">Naya column form aur print dono mein aa jata hai. Kisi column ko hide karne se data delete nahi hota.</p>
+        <p class="hint">New columns appear in both the form and the print. Hiding a column does not delete its data.</p>
       </div>`;
     if (t === "sigs") body.innerHTML = `
       <div class="card">
@@ -705,10 +749,19 @@ function renderSettings() {
       </div>`;
     if (t === "users") drawUsers();
     if (t === "backup") body.innerHTML = `
-      <div class="card stack">
-        <h3>Backup</h3>
-        <p class="muted">Is session ki tamam SOS aur settings ki JSON file download karein.</p>
-        <div><button class="btn dark" id="dlBackup">Download Backup (.json)</button></div>
+      <div class="grid-2 top">
+        <div class="card stack">
+          <h3>Export to Excel</h3>
+          <p class="muted">Download SOS sheets as an Excel file. It has two sheets: <b>Summary</b> (one row per SOS) and <b>SOS Data</b> (every filled unit with its class work and homework).</p>
+          <label>Session<select id="xlSession"><option value="">All sessions</option>${s.sessions.map(x => `<option>${esc(x.name)}</option>`).join("")}</select></label>
+          <label>Month<select id="xlMonth"><option value="">All months</option>${s.months.map(x => `<option>${esc(x.name)}</option>`).join("")}</select></label>
+          <div><button class="btn primary" id="dlExcel">⬇ Download Excel (.xlsx)</button></div>
+        </div>
+        <div class="card stack">
+          <h3>Full backup</h3>
+          <p class="muted">Download every SOS and all settings as a JSON file. Keep it somewhere safe as a complete backup.</p>
+          <div><button class="btn dark" id="dlBackup">⬇ Download Backup (.json)</button></div>
+        </div>
       </div>`;
     bindTab(t);
   };
@@ -718,27 +771,27 @@ function renderSettings() {
     body.innerHTML = `
       <div class="grid-2 top">
         <div class="card stack">
-          <h3>Naya User banayein</h3>
-          <p class="muted">Sirf wohi log app use kar sakte hain jinka yahan account bana ho. Har teacher ka apna username aur password banayein.</p>
+          <h3>Add user</h3>
+          <p class="muted">Only people with an account here can use the app. Create a username and password for each teacher.</p>
           <form id="roleForm" class="stack">
-            <label>Poora Naam<input name="name" required placeholder="e.g. Ms. Sana Iqbal"></label>
-            <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (sirf chhote huroof aur numbers)"></label>
+            <label>Full name<input name="name" required placeholder="e.g. Ms. Sana Iqbal"></label>
+            <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (lowercase letters and numbers)"></label>
             <label>Role<select name="role">
-              <option value="teacher">Teacher: SOS banana, edit aur submit</option>
-              <option value="coordinator">Coordinator: sab SOS dekhna, lock/unlock, edit</option>
-              <option value="admin">Admin: sab kuch, settings aur users bhi</option></select></label>
-            ${fbMode ? `<label>Password (kam az kam 6 characters)<input name="password" type="text" minlength="6" placeholder="Naye user ke liye zaroori"></label>
-            <p class="hint">Pehle se bane user ka sirf role ya naam badalna ho to password khaali chhor dein.</p>` : ""}
+              <option value="teacher">Teacher: create, edit and submit SOS</option>
+              <option value="coordinator">Coordinator: view all SOS, lock/unlock, edit</option>
+              <option value="admin">Admin: everything, including settings and users</option></select></label>
+            ${fbMode ? `<label>Password (at least 6 characters)<input name="password" type="text" minlength="6" placeholder="Required for new users"></label>
+            <p class="hint">To change only the role or name of an existing user, leave the password blank.</p>` : ""}
             <button class="btn primary">Save User</button>
           </form>
         </div>
         <div class="card">
           <h3>Users</h3>
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
-          <p class="hint">✕ dabane se us user ka access foran khatam ho jata hai. Password bhool jaye to user hata kar naye username se dobara banayein.</p>
+          <p class="hint">Click ✕ to remove a user's access immediately. If someone forgets their password, remove them and create a new username.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
-            <tr><td>SOS banana / edit</td><td>✓</td><td>✓</td><td>✓</td></tr>
+            <tr><td>Create / edit SOS</td><td>✓</td><td>✓</td><td>✓</td></tr>
             <tr><td>Locked SOS edit</td><td>—</td><td>✓</td><td>✓</td></tr>
             <tr><td>Approve / Lock</td><td>—</td><td>✓</td><td>✓</td></tr>
             <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
@@ -754,10 +807,10 @@ function renderSettings() {
       el.innerHTML = list.length ? list.map(r => `
         <div class="le-row"><div class="grow"><b>${esc(r.name || S.toUsername(r.email))}</b><div class="muted sm">${esc(S.toUsername(r.email))}</div></div>
         <span class="tag ${r.role}">${r.role}</span>
-        ${r.email === (st.user.email || "").toLowerCase() ? "" : `<button class="icon danger-t" data-rm="${esc(r.email)}" title="Access khatam">✕</button>`}</div>`).join("")
-        : `<p class="muted">Abhi koi user nahi.</p>`;
+        ${r.email === (st.user.email || "").toLowerCase() ? "" : `<button class="icon danger-t" data-rm="${esc(r.email)}" title="Remove access">✕</button>`}</div>`).join("")
+        : `<p class="muted">No users yet.</p>`;
       $$("[data-rm]", el).forEach(b => b.onclick = async () => {
-        if (await confirmBox("Access khatam karein?", `<b>${esc(S.toUsername(b.dataset.rm))}</b> ab app mein login nahi kar sakega. Us ki banai hui SOS mehfooz rahengi.`, "Remove", true)) {
+        if (await confirmBox("Remove access?", `<b>${esc(S.toUsername(b.dataset.rm))}</b> will no longer be able to sign in. Their SOS sheets will be kept.`, "Remove", true)) {
           await S.removeRole(b.dataset.rm); toast("Access removed", "ok");
         }
       });
@@ -765,18 +818,18 @@ function renderSettings() {
     $("#roleForm").onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
-      if (!f.email.includes("@") && !/^[a-z0-9._-]{3,}$/i.test(f.email.trim())) return toast("Username: kam az kam 3 huroof, sirf a-z, 0-9, . _ -", "err");
+      if (!f.email.includes("@") && !/^[a-z0-9._-]{3,}$/i.test(f.email.trim())) return toast("Username must be at least 3 characters: a-z, 0-9, . _ -", "err");
       const btn = e.target.querySelector("button"); btn.disabled = true;
       try {
         if (f.password) {
           try { await S.createStaffAccount(f.email, f.password); }
           catch (err) {
-            if (String(err.code).includes("email-already-in-use")) toast("Ye username pehle se mojood hai — sirf role/naam update hua (password wohi purana)", "");
+            if (String(err.code).includes("email-already-in-use")) toast("This username already exists. Only the role and name were updated; the password is unchanged.", "");
             else throw err;
           }
-        } else if (fbMode && !(await confirmBox("Password ke baghair?", "Agar ye naya user hai to password zaroori hai. Sirf mojooda user ka role/naam update karna hai?", "Haan, update"))) { btn.disabled = false; return; }
+        } else if (fbMode && !(await confirmBox("No password?", "A password is required for new users. Do you only want to update an existing user's role and name?", "Yes, update"))) { btn.disabled = false; return; }
         await S.setRole(f.email, f.role, f.name);
-        e.target.reset(); toast(`User saved ✓ — username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
+        e.target.reset(); toast(`User saved ✓  Username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
       } catch (err) { toast(err.message, "err"); }
       btn.disabled = false;
     };
@@ -802,7 +855,7 @@ function renderSettings() {
         else if (a === "down" && i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
         else if (a === "hide") arr[i][hideKey] = !arr[i][hideKey];
         else if (a === "del") {
-          if (!(await confirmBox("Delete?", `"${esc(arr[i][labelKey])}" list se hata diya jayega.`, "Delete", true))) return;
+          if (!(await confirmBox("Delete?", `"${esc(arr[i][labelKey])}" will be removed from the list.`, "Delete", true))) return;
           arr.splice(i, 1);
         } else return;
         markUnsaved(); draw(t);
@@ -813,7 +866,7 @@ function renderSettings() {
       e.preventDefault();
       const v = f.querySelector("input").value.trim(); if (!v) return;
       const arr = s[f.dataset.add];
-      if (arr.some(x => x.name.toLowerCase() === v.toLowerCase())) return toast("Ye pehle se mojood hai", "err");
+      if (arr.some(x => x.name.toLowerCase() === v.toLowerCase())) return toast("This item already exists", "err");
       arr.push({ name: v, hidden: false }); markUnsaved(); draw(t);
     });
     const cc = $("[data-cols]", body);
@@ -835,24 +888,32 @@ function renderSettings() {
         s.signatures.push({ label: v, show: true }); markUnsaved(); draw(t);
       };
     }
-    const dl = $("#dlBackup");
-    if (dl) dl.onclick = () => {
-      const unsub = S.watchBatches(null, async list => {
+    const withAll = fn => {
+      let done = false;
+      const unsub = S.watchBatches(null, list => {
+        if (done) return; done = true;
         setTimeout(() => unsub && unsub(), 0);
-        const blob = new Blob([await S.exportAll(list, st.settings)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = `sos-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        a.click();
+        fn(list);
       });
     };
+    const dl = $("#dlBackup");
+    if (dl) dl.onclick = () => withAll(async list => {
+      const blob = new Blob([await S.exportAll(list, st.settings)], { type: "application/json" });
+      downloadBlob(blob, `sos-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    });
+    const dx = $("#dlExcel");
+    if (dx) dx.onclick = () => withAll(list => {
+      const se = $("#xlSession").value, mo = $("#xlMonth").value;
+      const sel = list.filter(b => (!se || b.session === se) && (!mo || b.month === mo));
+      exportExcel(sel, `SOS ${se || "All sessions"}${mo ? " " + mo : ""} ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    });
   }
 
   $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) draw(b.dataset.tab); };
   $("#saveSet").onclick = async () => {
     const btn = $("#saveSet"); btn.disabled = true;
     try {
-      if (!s.sessions.length || !s.classes.length || !s.subjects.length || !s.months.length) throw new Error("Har list mein kam az kam ek item hona zaroori hai");
+      if (!s.sessions.length || !s.classes.length || !s.subjects.length || !s.months.length) throw new Error("Each list must have at least one item");
       await S.saveSettings(s); unsaved = false; btn.classList.remove("pulse"); toast("Settings saved ✓", "ok");
     } catch (e) { toast(e.message, "err"); }
     btn.disabled = false;

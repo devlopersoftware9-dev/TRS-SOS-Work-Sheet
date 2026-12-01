@@ -1,4 +1,4 @@
-/* Print fonts — repo ke andar hi hain, is liye har device par print ek jaisa */
+/* Print fonts are bundled so prints look identical on every device */
 @font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-Regular.woff) format("woff"); font-weight: 400; font-display: block; }
 @font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-SemiBold.woff) format("woff"); font-weight: 600; font-display: block; }
 @font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-Bold.woff) format("woff"); font-weight: 700; font-display: block; }
@@ -84,6 +84,7 @@ input:disabled, textarea:disabled, select:disabled { background: #f4f6fa; color:
 .page-head { margin: .4rem 0 1rem; }
 .page-head.row { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
 .page-head p { margin: 0; }
+.head-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .tips { margin-top: 1rem; font-size: .9rem; }
 .tips ol { margin: .4rem 0 0; padding-left: 1.2rem; }
 .loading { padding: 2rem; text-align: center; color: var(--muted); }
@@ -250,7 +251,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .toast.err { background: var(--err); }
 
 /* =================================================================
-   A4 SHEET (preview + print) — ek jaisa format har teacher ke liye
+   A4 SHEET (preview + print), identical for every teacher
    ================================================================= */
 #printRoot { display: none; }
 .a4 {
@@ -336,5 +337,6 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
   .login-hero h1 { font-size: 1.4rem; }
   .le-row { flex-wrap: nowrap; }
   .icon { width: 32px; height: 34px; }
-  .page-head.row .btn { width: 100%; }
+  .page-head.row .btn { flex: 1; }
+  .head-actions { width: 100%; }
 }

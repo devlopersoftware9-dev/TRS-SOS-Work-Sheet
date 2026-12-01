@@ -44,7 +44,7 @@ export async function init() {
           } catch (e) { console.warn(e); }
         }
         if (!role) {
-          // Account ka role nahi bana — access nahi
+          // No role assigned: deny access
           await fb.A.signOut(fb.auth);
           currentUser = null;
           return authCb(null, "no-role");
@@ -79,7 +79,7 @@ export function toUsername(email) {
 export async function signIn(user, password) {
   const email = toEmail(user);
   if (mode === "firebase") return fb.A.signInWithEmailAndPassword(fb.auth, email, password);
-  // Demo mode: "admin" naam par admin, baqi sab teacher
+  // Demo mode: "admin" is Admin, everyone else is Teacher
   const roles = ldb().roles;
   const role = roles[email]?.role || (email.startsWith("admin") ? "admin" : "teacher");
   currentUser = { uid: "local-" + email, email, role, name: roles[email]?.name || "" };
@@ -167,8 +167,8 @@ export async function ensureBatch(id, meta) {
 }
 
 // changes: { "rows.w1u2.cw": "text", teacherName: "...", status: "submitted" }
-// Sirf badle hue cells save hote hain — is liye do teachers ek waqt mein
-// alag cells edit karein to ek dosre ka kaam overwrite nahi hota.
+// Only changed cells are written, so teachers editing different cells at
+// the same time never overwrite each other's work.
 export async function updateBatch(id, changes) {
   if (mode === "firebase") {
     const { F, db } = fb;
@@ -230,8 +230,8 @@ export async function removeRole(email) {
   const d = ldb(); delete d.roles[email]; lsave(d);
 }
 export async function createStaffAccount(email, password) {
-  // Admin naye staff ka login bana sake — secondary app instance use hota hai
-  // taa ke admin khud logout na ho.
+  // Lets the admin create logins; uses a secondary app instance so the
+  // admin stays signed in.
   if (mode !== "firebase") return;
   const app = await import(FB + "firebase-app.js");
   const name = "secondary";
