@@ -257,6 +257,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
    ================================================================= */
 #printRoot { display: none; }
 .a4 {
+  position: relative;
   width: 210mm; height: 297mm; padding: 10mm; background: #fff; color: #111; overflow: hidden;
   font-family: "SOS Sans", "Segoe UI", Arial, sans-serif;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
@@ -285,14 +286,15 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .p-prepared { margin-top: 2mm; font-size: 9.5pt; }
 .p-sigs { display: grid; gap: 8mm 16mm; margin-top: 12mm; padding: 0 5mm; }
 .p-sig { text-align: center; font-size: 9.5pt; font-weight: 700; color: #14284b; }
+.p-stamp { position: absolute; left: 10mm; right: 10mm; bottom: 4.5mm; display: flex; justify-content: space-between; font-size: 7.5pt; color: #6b7486; }
 .p-sig .line { border-top: .9pt solid #111; margin-bottom: 1.2mm; }
 
-@page { size: A4 portrait; margin: 10mm; }
+@page { size: A4 portrait; margin: 0; }
 @media print {
   html, body { background: #fff !important; margin: 0; }
   #app, .modal, .toast { display: none !important; }
   #printRoot { display: block !important; }
-  #printRoot .a4 { width: 190mm; height: 277mm; padding: 0; box-shadow: none; page-break-after: avoid; break-after: avoid; }
+  #printRoot .a4 { width: 210mm; height: 296.5mm; padding: 10mm; box-shadow: none; page-break-after: avoid; break-after: avoid; }
 }
 
 /* =================================================================

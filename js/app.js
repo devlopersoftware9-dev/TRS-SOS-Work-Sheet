@@ -1,5 +1,5 @@
 import * as S from "./store.js";
-import { renderSheet, fitSheet } from "./print.js";
+import { renderSheet, fitSheet, printedOn } from "./print.js";
 import { buildXlsx, downloadBlob } from "./xlsx.js";
 
 // ------------------------------------------------------------------ state
@@ -693,6 +693,7 @@ function openPreview(b, id) {
         } catch (e) { return toast("Could not lock the SOS: " + e.message, "err"); }
       }
       const page = $("#pvScale .a4");
+      const t = page.querySelector(".p-time"); if (t) t.textContent = "Printed on: " + printedOn();
       $("#printRoot").innerHTML = page.outerHTML;
       document.title = `SOS - ${b.cls} - ${b.subject} - ${b.month} ${b.session}`;
       setTimeout(() => { window.print(); document.title = "SOS Work Sheet — The Royal School Gojra"; }, 50);

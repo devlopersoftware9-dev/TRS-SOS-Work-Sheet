@@ -64,7 +64,11 @@ export function renderSheet(b, s, opts = {}) {
         ${sigs.map(g => `<div class="p-sig"><div class="line"></div><div>${esc(g.label)}</div></div>`).join("")}
       </div>
     </div>
+    <div class="p-stamp"><span>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)} ${esc(b.session)}</span><span class="p-time">Printed on: ${printedOn()}</span></div>
   </div>`;
+}
+export function printedOn(d = new Date()) {
+  return d.toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 // Fit on one A4 page:
