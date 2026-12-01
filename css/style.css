@@ -243,6 +243,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .pv-scale { transform-origin: top left; }
 .pv-wrap .a4 { box-shadow: 0 4px 18px rgba(0, 0, 0, .18); }
 
+.upd-bar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 80; background: #1b2333; color: #fff; padding: .55rem .6rem .55rem 1rem; border-radius: 12px; display: flex; gap: .8rem; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.25); font-size: .9rem; max-width: 94vw; }
 .toast {
   position: fixed; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
   background: #1b2333; color: #fff; padding: .65rem 1.1rem; border-radius: 10px; font-size: .9rem;

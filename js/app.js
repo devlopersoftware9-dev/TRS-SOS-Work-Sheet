@@ -1,6 +1,7 @@
-import * as S from "./store.js";
-import { renderSheet, fitSheet, printedOn } from "./print.js";
-import { buildXlsx, downloadBlob } from "./xlsx.js";
+import * as S from "./store.js?v=1.7.0";
+import { APP_VERSION } from "./version.js?v=1.7.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.7.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.7.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -58,6 +59,26 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
   });
 }
 
+// ------------------------------------------------------------------ update check
+// Browsers cache files; when a new version is published, offer a refresh.
+async function checkForUpdate() {
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const { version } = await r.json();
+    if (version && version !== APP_VERSION && !document.getElementById("updBar")) {
+      const bar = document.createElement("div");
+      bar.id = "updBar"; bar.className = "upd-bar";
+      bar.innerHTML = `<span>A new version of the app is available.</span><button class="btn sm primary">Refresh now</button>`;
+      bar.querySelector("button").onclick = async () => { await flushSave(); location.reload(); };
+      document.body.appendChild(bar);
+    }
+  } catch {}
+}
+setTimeout(checkForUpdate, 3000);
+setInterval(checkForUpdate, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+
 // ------------------------------------------------------------------ boot
 (async function boot() {
   const mode = await S.init();
@@ -74,6 +95,7 @@ function startApp() {
   $("#topbar").hidden = false;
   $("#roleChip").textContent = st.user.role === "admin" ? "Admin" : st.user.role === "coordinator" ? "Coordinator" : "Teacher";
   $("#roleChip").className = "role-chip " + st.user.role;
+  $("#roleChip").title = "App version " + APP_VERSION;
   $$(".staff-admin").forEach(b => b.hidden = !isAdmin());
   if (unsubSettings) unsubSettings();
   let first = true;
@@ -83,9 +105,8 @@ function startApp() {
     if (!exists && isAdmin()) { try { await S.saveSettings(s); } catch (e) { console.warn(e); } }
     if (first) {
       first = false;
-      const h = location.hash.replace("#", "");
-      if (h.startsWith("sos/")) openBatch(decodeURIComponent(h.slice(4)));
-      else go(h === "list" || (h === "settings" && isAdmin()) ? h : "home");
+      // Every login / app start opens the New SOS page
+      go("home");
     } else if (st.view === "editor" && st.batch) {
       renderEditor(true);
     } else if (st.view === "home") renderHome();
@@ -342,7 +363,7 @@ function renderEditor(keepScroll) {
     <div class="card submit-card">
       <div class="grid-2">
         <label>Teacher Name <span class="req">*</span>
-          <input id="teacherName" placeholder="Teacher's full name" value="${esc(getVal("teacherName") || (st.user.role === "teacher" && b.createdBy === st.user.uid ? st.user.name : "") || "")}" ${editable && isAdmin() ? "" : "readonly"} ${editable ? "" : "disabled"}>
+          <input id="teacherName" placeholder="Teacher's full name" value="${esc(getVal("teacherName") || (st.user.role === "teacher" && b.createdBy === st.user.uid ? st.user.name : "") || "")}" ${editable && (isAdmin() || !st.user.name) ? "" : "readonly"} ${editable ? "" : "disabled"}>
         </label>
         <div class="submit-info muted">${b.submittedAt || b.status !== "draft" ? `Last submitted by <b>${esc(b.teacherName || "—")}</b>${b.submittedAt ? " on " + new Date(S.tsToMs(b.submittedAt)).toLocaleString() : ""}` : "When you're done, click Submit. Printing locks the SOS; after that only the Admin can edit it."}</div>
       </div>
@@ -487,6 +508,7 @@ async function submitFlow() {
       submittedAt: S.getMode() === "local" ? Date.now() : new Date()
     });
     toast("SOS submitted ✓", "ok");
+    go("list");
   } catch (e) { toast("Submit failed: " + e.message, "err"); }
 }
 
