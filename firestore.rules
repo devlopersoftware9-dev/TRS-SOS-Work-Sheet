@@ -1,0 +1,42 @@
+rules_version = '2';
+// Firebase console > Firestore Database > Rules mein ye poora paste kar ke "Publish" karein.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function myRole() {
+      let email = request.auth.token.get('email', '');
+      let path = /databases/$(database)/documents/roles/$(email.lower());
+      return email != '' && exists(path) ? get(path).data.role : 'teacher';
+    }
+    function isAdmin() { return signedIn() && myRole() == 'admin'; }
+    function isStaff() { return signedIn() && myRole() in ['admin', 'coordinator']; }
+
+    // App settings (lists, columns, signatures) — sirf Admin change kar sakta hai
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Staff roles — sirf Admin
+    match /roles/{email} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // SOS batches
+    match /sos/{batchId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.status == 'draft';
+      allow update: if isStaff() || (
+        signedIn()
+        && resource.data.status != 'locked'
+        && request.resource.data.status in ['draft', 'submitted']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy'])
+      );
+      allow delete: if isAdmin();
+    }
+  }
+}
