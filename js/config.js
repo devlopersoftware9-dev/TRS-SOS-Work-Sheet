@@ -6,12 +6,12 @@
 //  (data sirf isi browser mein save hota hai).
 // =====================================================================
 export const firebaseConfig = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyAHpddLdjy02sdnvKtjvnl5wO5pbaJCCn8",
+  authDomain: "trs-sos-work-sheet.firebaseapp.com",
+  projectId: "trs-sos-work-sheet",
+  storageBucket: "trs-sos-work-sheet.firebasestorage.app",
+  messagingSenderId: "718250800723",
+  appId: "1:718250800723:web:06135f47224d5ab1eaf8a6"
 };
 
 // Teachers sirf username likhein (e.g. "sana") — andar se ye email ban jata hai:
