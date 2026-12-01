@@ -1,10 +1,10 @@
-import * as S from "./store.js?v=1.11.0";
-import { APP_VERSION } from "./version.js?v=1.11.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.11.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.11.0";
-import { initModules } from "./module.js?v=1.11.0";
-import { initWorksheets } from "./ws.js?v=1.11.0";
-import { initVoice } from "./voice.js?v=1.11.0";
+import * as S from "./store.js?v=1.12.0";
+import { APP_VERSION } from "./version.js?v=1.12.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.12.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.12.0";
+import { initModules } from "./module.js?v=1.12.0";
+import { initWorksheets } from "./ws.js?v=1.12.0";
+import { initVoice } from "./voice.js?v=1.12.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -700,7 +700,7 @@ function openPreview(b, id) {
     c.classList.add("wide");
     const draw = async () => {
       const opts = { printEmptyRows: $("#pvEmpty").checked };
-      try { await Promise.all([document.fonts.load('700 20px "SOS Serif"'), document.fonts.load('400 12px "SOS Sans"'), document.fonts.load('700 12px "SOS Sans"')]); await document.fonts.ready; } catch {}
+      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); await document.fonts.ready; } catch {}
       if (!$("#pvScale")) return;
       $("#pvScale").innerHTML = renderSheet(b, st.settings, opts);
       fitSheet($("#pvScale .a4"));
@@ -875,13 +875,11 @@ function renderSettings() {
       const w = s.worksheet = s.worksheet || { showDate: false, showRoll: false, defaultLayout: "landscape" };
       body.innerHTML = `
       <div class="card stack">
-        <h3>Worksheet header &amp; layout</h3>
+        <h3>Worksheet header</h3>
         <p class="muted">The top of every worksheet shows the school name, Total Marks, Class, Subject and a Name line.</p>
         <label class="tgl"><input type="checkbox" data-wk="showRoll" ${w.showRoll ? "checked" : ""}> Add a Roll No. line</label>
         <label class="tgl"><input type="checkbox" data-wk="showDate" ${w.showDate ? "checked" : ""}> Add a Date line</label>
-        <label>Default page layout for new worksheets<select data-wk="defaultLayout">
-          <option value="landscape" ${w.defaultLayout !== "portrait" ? "selected" : ""}>A4 landscape, 2 columns</option>
-          <option value="portrait" ${w.defaultLayout === "portrait" ? "selected" : ""}>A4 portrait, 1 column</option></select></label>
+        <p class="hint">Worksheets print on A5 portrait paper.</p>
       </div>`;
     }
     if (t === "backup") body.innerHTML = `

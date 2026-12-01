@@ -1,8 +1,9 @@
-/* Print fonts are bundled so prints look identical on every device */
-@font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-Regular.woff) format("woff"); font-weight: 400; font-display: block; }
-@font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-SemiBold.woff) format("woff"); font-weight: 600; font-display: block; }
-@font-face { font-family: "SOS Sans"; src: url(../fonts/SourceSans3-Bold.woff) format("woff"); font-weight: 700; font-display: block; }
-@font-face { font-family: "SOS Serif"; src: url(../fonts/Cardo-Bold.woff) format("woff"); font-weight: 700; font-display: block; }
+/* ONE print font for everything (SOS, modules, worksheets): Carlito, which has
+   the same shapes and sizes as Calibri, the font used in the Word downloads. */
+@font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Regular.woff) format("woff"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Bold.woff) format("woff"); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Italic.woff) format("woff"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-BoldItalic.woff) format("woff"); font-weight: 700; font-style: italic; font-display: block; }
 :root {
   --navy: #14284b;
   --navy-2: #1e3a6b;
@@ -312,8 +313,9 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 /* ---------- class module document (preview + print) */
 .mpv { display: block; max-height: 74vh; }
 .mdoc-screen { width: 210mm; max-width: 100%; margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
-.mdoc { font-family: "SOS Sans", "Segoe UI", Arial, sans-serif; color: #1f2328; font-size: 11pt; line-height: 1.38; background: #fff;
+.mdoc { font-family: "SOS Print", Calibri, Carlito, sans-serif; color: #1f2328; font-size: 11pt; line-height: 1.38; background: #fff;
   -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.mdoc *, .wsdoc *, .a4 * { font-family: inherit; }
 .mdoc .m-hdr, .mdoc .m-ftr { background: #3b3f45; color: #fff; }
 .mdoc .m-hdr { display: flex; justify-content: space-between; align-items: center; padding: 0 5mm; height: 11mm; font-weight: 700; }
 .mdoc .m-hdr span:first-child { font-size: 14pt; }
@@ -333,15 +335,15 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .m-blank { height: 1px; break-after: page; page-break-after: always; }
 .m-cmeta { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
 .m-cmeta th { width: 34mm; text-align: left; font-size: 8.5pt; letter-spacing: 1.6pt; color: #5b6168; font-weight: 700; padding: 3.4mm 0; border-bottom: .6pt solid #c9ced6; }
-.m-cmeta td { font-family: "SOS Serif", Georgia, serif; font-weight: 700; font-size: 21pt; color: #1f2328; padding: 2mm 0; border-bottom: .6pt solid #c9ced6; }
+.m-cmeta td {  font-weight: 700; font-size: 21pt; color: #1f2328; padding: 2mm 0; border-bottom: .6pt solid #c9ced6; }
 .m-cmeta tr:last-child th, .m-cmeta tr:last-child td { border-bottom: 2pt solid #1d4f6e; }
 .m-focus { background: #f3f4f6; padding: 6mm 7mm 5mm; }
 .m-eyebrow { font-size: 8pt; letter-spacing: 2pt; font-weight: 700; color: #1d4f6e; }
-.m-focus h2 { font-family: "SOS Serif", Georgia, serif; font-size: 21pt; margin: 1.5mm 0 2mm; color: #1f2328; font-weight: 700; }
+.m-focus h2 {  font-size: 21pt; margin: 1.5mm 0 2mm; color: #1f2328; font-weight: 700; }
 .m-focus > p { margin: 0 0 4mm; font-size: 10.5pt; color: #333; }
 .m-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
 .m-card { background: #fff; border: .6pt solid #d5dae1; padding: 3.5mm 4mm; }
-.m-card h3 { font-family: "SOS Serif", Georgia, serif; color: #1d4f6e; font-size: 13pt; margin: 0 0 1.5mm; }
+.m-card h3 {  color: #1d4f6e; font-size: 13pt; margin: 0 0 1.5mm; }
 .m-card p { margin: 0; font-size: 9.5pt; color: #333; }
 .m-aligned { font-size: 8.5pt; color: #5b6168; margin-top: 4mm; }
 .m-csigs { display: grid; gap: 10mm; margin-top: auto; padding-top: 14mm; }
@@ -403,14 +405,13 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 /* ---------- worksheet document (preview + print) */
 .wpv { display: block; max-height: 74vh; }
 .wsdoc-screen { margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
-.wsdoc-screen.land { width: 297mm; max-width: 100%; }
-.wsdoc-screen.port { width: 210mm; max-width: 100%; }
-.wsdoc { font-family: "SOS Sans", "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.35; color: #111; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.wsdoc-screen.a5 { width: 148mm; max-width: 100%; }
+.wsdoc { font-family: "SOS Print", Calibri, Carlito, sans-serif; font-size: 10.5pt; line-height: 1.35; color: #111; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .wsdoc .w-frame { width: 100%; border-collapse: collapse; }
 .wsdoc .w-frame > thead td, .wsdoc .w-frame > tfoot td { padding: 0; }
-.wsdoc .w-sp { height: 11mm; }
-.wsdoc .w-cell { padding: 0 12.7mm; vertical-align: top; }
-.wsdoc.land .w-cols { column-count: 2; column-gap: 12mm; column-rule: .5pt solid #ddd; }
+.wsdoc .w-sp { height: 9mm; }
+.wsdoc .w-cell { padding: 0 10mm; vertical-align: top; }
+.wsdoc.a5 { font-size: 10pt; }
 .w-head { break-inside: avoid; margin-bottom: 3mm; }
 .w-hr { display: flex; justify-content: space-between; gap: 6mm; margin-bottom: 1.8mm; }
 .w-school { letter-spacing: .3pt; }
@@ -436,7 +437,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .w-match td:first-child, .w-match td:nth-child(3) { width: 7mm; font-weight: 700; }
 .w-qrow { display: flex; justify-content: space-between; gap: 4mm; break-after: avoid; }
 .w-line { height: 7.5mm; border-bottom: .7pt solid #444; }
-.w-short { break-inside: auto; }
+.w-short { break-inside: avoid; page-break-inside: avoid; }
 .w-keep { break-inside: avoid; page-break-inside: avoid; }
 .w-rich img { break-inside: avoid; }
 
@@ -447,13 +448,13 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .a4 {
   position: relative;
   width: 210mm; height: 297mm; padding: 10mm; background: #fff; color: #111; overflow: hidden;
-  font-family: "SOS Sans", "Segoe UI", Arial, sans-serif;
+  font-family: "SOS Print", Calibri, Carlito, sans-serif;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .sheet { --fs: 10pt; --rh: 6.5mm; width: 100%; }
 .p-head { text-align: center; padding-bottom: 2.2mm; margin-bottom: 3mm; border-bottom: 1.8pt solid #14284b; position: relative; }
 .p-head::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2.4pt; border-bottom: .6pt solid #14284b; }
-.p-school { font-family: "SOS Serif", "Times New Roman", Georgia, serif; font-size: 25pt; font-weight: 700; color: #14284b; letter-spacing: .8pt; line-height: 1.15; }
+.p-school {  font-size: 25pt; font-weight: 700; color: #14284b; letter-spacing: .8pt; line-height: 1.15; }
 .p-meta { width: 100%; border-collapse: collapse; margin-bottom: 3mm; table-layout: fixed; }
 .p-meta td { border: .8pt solid #14284b; padding: 1.6mm 2.5mm; font-size: 10.5pt; }
 .p-meta td span { font-weight: 700; color: #14284b; margin-right: 1.8mm; }
@@ -478,7 +479,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .p-sig .line { border-top: .9pt solid #111; margin-bottom: 1.2mm; }
 
 @page { size: A4 portrait; margin: 0; }
-@page wsland { size: A4 landscape; margin: 0; }
+@page wsa5 { size: A5 portrait; margin: 0; }
 @media print {
   html, body { background: #fff !important; margin: 0; }
   #app, .modal, .toast, .upd-bar { display: none !important; }
@@ -488,8 +489,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
   #printRoot.mod .m-sp-top { height: 23.6mm; }
   #printRoot.mod .m-sp-bot { height: 24.6mm; }
   #printRoot.mod .m-content { padding: 0 11mm; }
-  #printRoot.wsp .wsdoc.land { page: wsland; }
-  #printRoot.wsp .wsdoc .w-sp { height: 11mm; }
+  #printRoot.wsp .wsdoc.a5 { page: wsa5; }
   #printRoot .a4 { width: 210mm; height: 296.5mm; padding: 10mm; box-shadow: none; page-break-after: avoid; break-after: avoid; }
 }
 

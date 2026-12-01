@@ -1,13 +1,13 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.11.0";
-import { sanitize } from "./richtext.js?v=1.11.0";
+import { zip } from "./xlsx.js?v=1.12.0";
+import { sanitize } from "./richtext.js?v=1.12.0";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
 const TEXT_W = PAGE_W - 2 * MAR_LR;                           // 10546 twips
 const EMU_PER_TWIP = 635;
-const BODY_FONT = "Calibri", TITLE_FONT = "Cambria";
+const BODY_FONT = "Calibri", TITLE_FONT = "Calibri";   // one font everywhere (prints use Carlito = Calibri)
 
 const x = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
@@ -307,11 +307,11 @@ export async function buildModuleDocx(d, s, getImage) {
 }
 
 // ================================================================ worksheet (.docx)
-// A4 landscape with 2 columns (or portrait, 1 column), like the school's worksheet.
+// A5 portrait, one column.
 export async function buildWorksheetDocx(d, s, getImage, h) {
-  const land = d.layout !== "portrait";
-  const pw = land ? 16838 : 11906, ph = land ? 11906 : 16838, mar = 720, gap = 720;
-  const colW = land ? Math.floor((pw - 2 * mar - gap) / 2) : pw - 2 * mar;
+  // A5 portrait, one column
+  const pw = 8391, ph = 11906, mar = 567;
+  const colW = pw - 2 * mar;
   const ctx = new Ctx(getImage);
   const tabR = (pos, leader) => `<w:tabs><w:tab w:val="right"${leader ? ` w:leader="${leader}"` : ""} w:pos="${pos}"/></w:tabs>`;
   const tp = (runs, o = {}) => para(runs, { ...o, tabs: tabR(colW, o.leader) });
@@ -319,7 +319,7 @@ export async function buildWorksheetDocx(d, s, getImage, h) {
   const line = () => tp(TAB, { leader: "underscore", before: 160, after: 0 });
   const total = h.totalMarks(d), wsSet = s.worksheet || {};
   let out = "";
-  out += tp(run((s.schoolName || "").toUpperCase(), { b: true, sz: 22 }) + TAB + run("Total Marks ", { b: true }) + run("_______ /" + total), { after: 60 });
+  out += tp(run((s.schoolName || "").toUpperCase(), { b: true, sz: 21 }) + TAB + run("Total Marks ", { b: true }) + run("_______ /" + total), { after: 60 });
   out += tp(run("CLASS ", { b: true }) + run(d.cls) + TAB + run("SUBJECT ", { b: true }) + run(d.subject + (d.title ? " · " + d.title : "")), { after: 60 });
   out += tp(run("Name ", { b: true }) + TAB, { leader: "dot", after: 60 });
   if (wsSet.showRoll) out += tp(run("Roll No. ", { b: true }) + TAB, { leader: "dot", after: 60 });
@@ -355,7 +355,7 @@ export async function buildWorksheetDocx(d, s, getImage, h) {
       if (q.type === "picture") for (let k = 0; k < (+q.lines || 0); k++) out += line();
     }
   }
-  const sect = `<w:sectPr><w:pgSz w:w="${pw}" w:h="${ph}"${land ? ' w:orient="landscape"' : ""}/><w:pgMar w:top="${mar}" w:right="${mar}" w:bottom="${mar}" w:left="${mar}" w:header="360" w:footer="360" w:gutter="0"/><w:cols w:num="${land ? 2 : 1}" w:space="${gap}"/></w:sectPr>`;
+  const sect = `<w:sectPr><w:pgSz w:w="${pw}" w:h="${ph}" w:code="11"/><w:pgMar w:top="${mar}" w:right="${mar}" w:bottom="${mar}" w:left="${mar}" w:header="300" w:footer="300" w:gutter="0"/><w:cols w:space="720"/></w:sectPr>`;
   const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document ${NS}><w:body>${out}${sect}</w:body></w:document>`;
   const exts = [...new Set(ctx.media.map(m => m.ext))];

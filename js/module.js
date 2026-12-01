@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.11.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.11.0";
+import * as S from "./store.js?v=1.12.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.12.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -293,7 +293,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.11.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.12.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -445,6 +445,7 @@ export function initModules(ctx) {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
       const html = await buildModuleHTML(d, id);
+      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
       const wrap = c.querySelector(".mpv"); if (!wrap) return;
       const draw = () => { wrap.innerHTML = `<div class="mdoc-screen">${html($("#mpBlank").checked)}</div>`; };
       draw();
@@ -531,7 +532,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.11.0");
+      const { buildModuleDocx } = await import("./docx.js?v=1.12.0");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

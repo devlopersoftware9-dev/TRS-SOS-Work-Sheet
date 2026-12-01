@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.11.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.11.0";
+import * as S from "./store.js?v=1.12.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.12.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -65,9 +65,7 @@ export function initWorksheets(ctx) {
             <label><span>Subject <span class="req">*</span></span><select name="subject" required>${opt(visible(s.subjects), "", "Select subject")}</select></label>
           </div>
           <label><span>Chapter / title <span class="req">*</span></span><input name="title" required placeholder="e.g. Ch#7 Solutions and mixtures"></label>
-          <label>Page layout<select name="layout">
-            <option value="landscape" ${s.worksheet?.defaultLayout !== "portrait" ? "selected" : ""}>A4 landscape, 2 columns (like the school format)</option>
-            <option value="portrait" ${s.worksheet?.defaultLayout === "portrait" ? "selected" : ""}>A4 portrait, 1 column</option></select></label>
+          <p class="hint">Worksheets print on <b>A5 portrait</b> paper.</p>
           <button class="btn primary block lg" type="submit">Create Worksheet →</button>
         </form>
         <div class="card soft tips">
@@ -76,7 +74,7 @@ export function initWorksheets(ctx) {
             <li>Add questions one by one: MCQs, fill in the blanks, true/false, match the columns, answers with lines, or a picture question.</li>
             <li>Marks add up automatically into <b>Total Marks</b>.</li>
             <li>You can type the right answers too, then print an <b>answer key</b> for checking.</li>
-            <li>Print on A4, or download it as a Word file.</li>
+            <li>Print on A5 paper, or download it as a Word file.</li>
           </ol>
         </div>
       </div>
@@ -88,7 +86,7 @@ export function initWorksheets(ctx) {
       const id = S.newId("ws");
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; btn.textContent = "Creating…";
       try {
-        await S.ensureBatch(id, { session: v.session, month: v.month, cls: v.cls, subject: v.subject, title: v.title.trim(), layout: v.layout }, COLL);
+        await S.ensureBatch(id, { session: v.session, month: v.month, cls: v.cls, subject: v.subject, title: v.title.trim(), layout: "a5" }, COLL);
         openWorksheet(id);
       } catch (err) { console.error(err); toast("Could not create: " + (err.message || err), "err"); btn.disabled = false; btn.textContent = "Create Worksheet →"; }
     };
@@ -176,7 +174,7 @@ export function initWorksheets(ctx) {
   async function copyWorksheet(b, oldId) {
     const id = S.newId("ws");
     try {
-      await S.ensureBatch(id, { session: b.session, month: b.month, cls: b.cls, subject: b.subject, title: (b.title || "") + " (copy)", layout: b.layout || "landscape" }, COLL);
+      await S.ensureBatch(id, { session: b.session, month: b.month, cls: b.cls, subject: b.subject, title: (b.title || "") + " (copy)", layout: "a5" }, COLL);
       // pictures are copied so the new worksheet has its own
       const qs = JSON.parse(JSON.stringify(b.questions || {}));
       for (const q of Object.values(qs)) if (q.content && /data-img=/.test(q.content)) {
@@ -286,7 +284,7 @@ export function initWorksheets(ctx) {
         </div>
         <div class="grid-2 ws-meta">
           <label>Chapter / title<input id="wTitle" value="${esc(d.title || "")}" ${ed ? "" : "disabled"}></label>
-          <label>Page layout<select id="wLayout" ${ed ? "" : "disabled"}><option value="landscape" ${d.layout !== "portrait" ? "selected" : ""}>A4 landscape, 2 columns</option><option value="portrait" ${d.layout === "portrait" ? "selected" : ""}>A4 portrait, 1 column</option></select></label>
+          <div class="submit-info muted">Prints on A5 portrait paper.</div>
         </div>
         <div class="chips"><span class="chip"><b>Class</b> ${esc(d.cls)}</span><span class="chip"><b>Subject</b> ${esc(d.subject)}</span><span class="chip"><b>Month</b> ${esc(d.month)}</span><span class="chip total-chip"><b>Total Marks</b> <span id="wTotal">${totalMarks(d)}</span></span></div>
         ${!ed ? `<div class="notice">You can view and print this worksheet, but only its teacher or the Admin can edit it.</div>` : ""}
@@ -314,7 +312,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.11.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.12.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -373,7 +371,6 @@ export function initWorksheets(ctx) {
     const onField = e => {
       const el = e.target;
       if (el.id === "wTitle") { ws.top.title = el.value; return schedule(); }
-      if (el.id === "wLayout") { ws.top.layout = el.value; return schedule(); }
       if (el.id === "wTeacher") { ws.top.teacherName = el.value; return schedule(); }
       const card = el.closest(".q-card"); if (!card) return;
       const qid = card.dataset.qid, q = ws.doc.questions[qid];
@@ -464,18 +461,20 @@ export function initWorksheets(ctx) {
   // ================================================================ print
   async function printWorksheet(d, id) {
     if (!d) return;
-    modal(`<div class="pv-head"><h3>Print Preview <span class="muted">· A4 ${d.layout === "portrait" ? "portrait" : "landscape"}</span></h3>
+    modal(`<div class="pv-head"><h3>Print Preview <span class="muted">· A5 portrait</span></h3>
       <div class="pv-actions">
         <label class="tgl" title="Shows the correct answers, for checking"><input type="checkbox" id="wpKey"> Answer key</label>
         <button class="btn ghost" data-x>Close</button>
         <button class="btn primary" id="wpPrint" disabled>🖨 Print / Save PDF</button>
       </div></div>
+      <p class="hint" style="margin:0 0 .6rem">In the print window choose paper size <b>A5</b>.</p>
       <div class="pv-wrap wpv"><div class="loading">Preparing…</div></div>`, async c => {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
       const build = await buildWorksheetHTML(d, id);
+      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
       const wrap = c.querySelector(".wpv"); if (!wrap) return;
-      const draw = () => { wrap.innerHTML = `<div class="wsdoc-screen ${d.layout === "portrait" ? "port" : "land"}">${build($("#wpKey").checked)}</div>`; };
+      const draw = () => { wrap.innerHTML = `<div class="wsdoc-screen a5">${build($("#wpKey").checked)}</div>`; };
       draw(); $("#wpKey").onchange = draw;
       $("#wpPrint").disabled = false;
       $("#wpPrint").onclick = () => {
@@ -527,7 +526,7 @@ export function initWorksheets(ctx) {
         if (q.type === "text") inner = `<div class="m-rich w-rich">${rich[q.id] || ""}</div>`;
         return `<div class="w-qb"><div class="w-qh"><b>Q#${qi + 1}. ${esc(q.title || "")}</b>${m && q.type !== "short" ? `<span class="w-m">/${m}</span>` : ""}</div>${inner}</div>`;
       }).join("") || `<p class="muted">No questions yet.</p>`;
-      return `<div class="wsdoc ${d.layout === "portrait" ? "port" : "land"}">
+      return `<div class="wsdoc a5">
         <table class="w-frame"><thead><tr><td><div class="w-sp"></div></td></tr></thead><tfoot><tr><td><div class="w-sp"></div></td></tr></tfoot>
         <tbody><tr><td class="w-cell"><div class="w-cols">
           <div class="w-head">
@@ -546,7 +545,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.11.0");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.12.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
