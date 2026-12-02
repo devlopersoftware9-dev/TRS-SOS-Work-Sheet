@@ -1,10 +1,10 @@
-import * as S from "./store.js?v=1.12.1";
-import { APP_VERSION } from "./version.js?v=1.12.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.12.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.12.1";
-import { initModules } from "./module.js?v=1.12.1";
-import { initWorksheets } from "./ws.js?v=1.12.1";
-import { initVoice } from "./voice.js?v=1.12.1";
+import * as S from "./store.js?v=1.13.0";
+import { APP_VERSION } from "./version.js?v=1.13.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.13.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.13.0";
+import { initModules } from "./module.js?v=1.13.0";
+import { initWorksheets } from "./ws.js?v=1.13.0";
+import { initVoice } from "./voice.js?v=1.13.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -732,6 +732,78 @@ function openPreview(b, id) {
   });
 }
 
+// ------------------------------------------------------------------ passwords
+function pwFields(prefix) {
+  return `<label>New password<input type="password" id="${prefix}New" minlength="6" autocomplete="new-password" placeholder="At least 6 characters"></label>
+    <label>Type it again<input type="password" id="${prefix}Again" minlength="6" autocomplete="new-password"></label>
+    <label class="tgl"><input type="checkbox" id="${prefix}Show"> Show password</label>`;
+}
+function bindShow(c, prefix) {
+  c.querySelector(`#${prefix}Show`).onchange = e => c.querySelectorAll("input[type=password], input[data-pw]").forEach(i => { i.dataset.pw = 1; i.type = e.target.checked ? "text" : "password"; });
+}
+function checkNew(c, prefix) {
+  const a = c.querySelector(`#${prefix}New`).value, b = c.querySelector(`#${prefix}Again`).value;
+  if (a.length < 6) { toast("The password must be at least 6 characters", "err"); return null; }
+  if (a !== b) { toast("The two passwords don't match", "err"); return null; }
+  return a;
+}
+function pwError(e) {
+  const c = e?.code || "";
+  if (c.includes("wrong-password") || c.includes("invalid-credential")) return "Your current password is not correct";
+  if (c.includes("weak-password")) return "Please choose a stronger password (at least 6 characters)";
+  if (c.includes("too-many-requests")) return "Too many attempts. Please try again later.";
+  if (c.includes("network")) return "Please check your internet connection";
+  return e?.message || "Something went wrong";
+}
+
+// Admin sets a new password for another user
+function resetPasswordFlow(r) {
+  modal(`<h3>Reset password</h3>
+    <p class="muted">Set a new password for <b>${esc(r.name || S.usernameOf(r))}</b> (username <b>${esc(S.usernameOf(r))}</b>). Their SOS sheets, modules and worksheets stay with them. The old password stops working.</p>
+    <div class="stack">${pwFields("rp")}</div>
+    <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Set new password</button></div>`, c => {
+    bindShow(c, "rp");
+    c.querySelector("[data-x]").onclick = closeModal;
+    c.querySelector("[data-ok]").onclick = async e => {
+      const pw = checkNew(c, "rp"); if (!pw) return;
+      e.target.disabled = true; e.target.textContent = "Saving…";
+      try {
+        const { moved } = await S.resetUserPassword(r, pw);
+        closeModal();
+        modal(`<h3>Password changed ✓</h3><p>Give these details to <b>${esc(r.name || S.usernameOf(r))}</b>:</p>
+          <div class="cred"><div>Username: <b>${esc(S.usernameOf(r))}</b></div><div>Password: <b>${esc(pw)}</b></div></div>
+          <p class="muted sm">${moved} item${moved === 1 ? "" : "s"} of their work moved to the new login.</p>
+          <div class="modal-actions"><button class="btn primary" data-x>Done</button></div>`, c2 => c2.querySelector("[data-x]").onclick = closeModal);
+      } catch (err) { console.error(err); toast(pwError(err), "err"); e.target.disabled = false; e.target.textContent = "Set new password"; }
+    };
+  });
+}
+
+// Any user changes their own password
+function openAccount() {
+  if (!st.user) return;
+  modal(`<h3>My account</h3>
+    <p class="muted"><b>${esc(st.user.name || S.toUsername(st.user.email))}</b> · ${esc(st.user.role)}</p>
+    <h4 style="margin:.8rem 0 .4rem">Change my password</h4>
+    <div class="stack">
+      <label>Current password<input type="password" id="apCur" autocomplete="current-password"></label>
+      ${pwFields("ap")}
+    </div>
+    <div class="modal-actions"><button class="btn ghost" data-x>Close</button><button class="btn primary" data-ok>Change password</button></div>`, c => {
+    bindShow(c, "ap");
+    c.querySelector("[data-x]").onclick = closeModal;
+    c.querySelector("[data-ok]").onclick = async e => {
+      const cur = c.querySelector("#apCur").value;
+      if (!cur) return toast("Please type your current password", "err");
+      const pw = checkNew(c, "ap"); if (!pw) return;
+      e.target.disabled = true;
+      try { await S.changeOwnPassword(cur, pw); closeModal(); toast("Your password has been changed ✓", "ok"); }
+      catch (err) { console.error(err); toast(pwError(err), "err"); e.target.disabled = false; }
+    };
+  });
+}
+$("#accountBtn").onclick = openAccount;
+
 // ------------------------------------------------------------------ settings (admin)
 function renderSettings() {
   if (!isAdmin()) return go("home");
@@ -915,14 +987,14 @@ function renderSettings() {
               <option value="coordinator">Coordinator: view and print all SOS and modules</option>
               <option value="admin">Admin: everything, including settings and users</option></select></label>
             ${fbMode ? `<label>Password (at least 6 characters)<input name="password" type="text" minlength="6" placeholder="Required for new users"></label>
-            <p class="hint">To change only the role or name of an existing user, leave the password blank.</p>` : ""}
+            <p class="hint">To change only the role or name of an existing user, leave the password blank. To change a password, use 🔑 in the users list.</p>` : ""}
             <button class="btn primary">Save User</button>
           </form>
         </div>
         <div class="card">
           <h3>Users</h3>
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
-          <p class="hint">Click ✕ to remove a user's access immediately. If someone forgets their password, remove them and create a new username.</p>
+          <p class="hint">🔑 sets a new password for a user (their work stays with them). ✕ removes a user's access immediately.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
             <tr><td>Sees only own SOS, modules & worksheets</td><td>✓</td><td>—</td><td>—</td></tr>
@@ -940,14 +1012,19 @@ function renderSettings() {
       const el = $("#roleList"); if (!el) return;
       const ord = { admin: 0, coordinator: 1, teacher: 2 };
       list.sort((a, b) => (ord[a.role] - ord[b.role]) || (a.name || a.email).localeCompare(b.name || b.email));
-      el.innerHTML = list.length ? list.map(r => `
-        <div class="le-row"><div class="grow"><b>${esc(r.name || S.toUsername(r.email))}</b><div class="muted sm">${esc(S.toUsername(r.email))}</div></div>
+      const me = (st.user.email || "").toLowerCase();
+      el.innerHTML = list.length ? list.map((r, i) => `
+        <div class="le-row"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}</div></div>
         <span class="tag ${r.role}">${r.role}</span>
-        ${r.email === (st.user.email || "").toLowerCase() ? "" : `<button class="icon danger-t" data-rm="${esc(r.email)}" title="Remove access">✕</button>`}</div>`).join("")
+        ${r.email === me ? `<button class="icon" data-mypw title="Change my password">🔑</button><span class="icon ph"></span>`
+          : `<button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`}</div>`).join("")
         : `<p class="muted">No users yet.</p>`;
+      $$("[data-mypw]", el).forEach(b => b.onclick = openAccount);
+      $$("[data-reset]", el).forEach(b => b.onclick = () => resetPasswordFlow(list[+b.dataset.reset]));
       $$("[data-rm]", el).forEach(b => b.onclick = async () => {
-        if (await confirmBox("Remove access?", `<b>${esc(S.toUsername(b.dataset.rm))}</b> will no longer be able to sign in. Their SOS sheets will be kept.`, "Remove", true)) {
-          await S.removeRole(b.dataset.rm); toast("Access removed", "ok");
+        const r = list[+b.dataset.rm];
+        if (await confirmBox("Remove access?", `<b>${esc(r.name || S.usernameOf(r))}</b> will no longer be able to sign in. Their work will be kept.`, "Remove", true)) {
+          await S.removeRole(r.email, S.usernameOf(r)); toast("Access removed", "ok");
         }
       });
     });

@@ -26,6 +26,13 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Username → current login email (used on the login screen before signing in)
+    match /logins/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if isAdmin();
+    }
+
     // SOS sheets: teachers see and edit only their own (any time)
     match /sos/{batchId} {
       function isOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }

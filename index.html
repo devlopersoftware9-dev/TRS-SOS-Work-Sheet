@@ -13,12 +13,12 @@
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
-  <link rel="modulepreload" href="js/store.js?v=1.12.1">
-  <link rel="modulepreload" href="js/config.js?v=1.12.1">
+  <link rel="modulepreload" href="js/store.js?v=1.13.0">
+  <link rel="modulepreload" href="js/config.js?v=1.13.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="css/style.css?v=1.12.1">
+  <link rel="stylesheet" href="css/style.css?v=1.13.0">
 </head>
 <body>
   <div id="app">
@@ -38,6 +38,7 @@
       </nav>
       <div class="user">
         <span class="role-chip" id="roleChip">Teacher</span>
+        <button class="btn ghost sm" id="accountBtn" title="My account: change password">🔑<span class="hide-sm"> Account</span></button>
         <button class="btn ghost sm" id="logoutBtn" title="Logout">Logout</button>
       </div>
     </header>
@@ -56,6 +57,6 @@
   <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
   <div id="printRoot"></div>
 
-  <script type="module" src="js/app.js?v=1.12.1"></script>
+  <script type="module" src="js/app.js?v=1.13.0"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.12.1";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.13.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -94,8 +94,26 @@ export function toEmail(user) {
 export function toUsername(email) {
   return email.endsWith("@" + USERNAME_DOMAIN) ? email.split("@")[0] : email;
 }
+// After an admin resets a password the user gets a new login email
+// (e.g. sana.r1ab2c@trs-sos.app). logins/{username} points to it, so the
+// teacher keeps typing the same username.
+export async function loginEmailFor(user) {
+  const u = String(user || "").trim().toLowerCase();
+  if (!u || u.includes("@")) return toEmail(u);
+  if (mode === "firebase") {
+    try {
+      const { F, db } = fb;
+      const snap = await F.getDoc(F.doc(db, "logins", u));
+      if (snap.exists() && snap.data().email) return snap.data().email;
+    } catch (e) { console.warn(e); }
+    return toEmail(u);
+  }
+  return (ldb().logins || {})[u] || toEmail(u);
+}
+export const usernameOf = r => r.username || toUsername(r.email || "");
+
 export async function signIn(user, password) {
-  const email = toEmail(user);
+  const email = await loginEmailFor(user);
   if (mode === "firebase") return fb.A.signInWithEmailAndPassword(fb.auth, email, password);
   // Demo mode: "admin" is Admin, everyone else is Teacher
   const roles = ldb().roles;
@@ -322,14 +340,72 @@ export function watchRoles(cb) {
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
 }
-export async function setRole(email, role, name) {
-  email = toEmail(email);
-  if (mode === "firebase") { const { F, db } = fb; return F.setDoc(F.doc(db, "roles", email), { role, name: name || "" }); }
-  const d = ldb(); d.roles[email] = { role, name: name || "" }; lsave(d);
+export async function setRole(user, role, name) {
+  const username = user.includes("@") ? toUsername(user) : String(user).trim().toLowerCase();
+  const email = await loginEmailFor(user);
+  const data = { role, name: name || "", username };
+  if (mode === "firebase") { const { F, db } = fb; return F.setDoc(F.doc(db, "roles", email), data); }
+  const d = ldb(); d.roles[email] = data; lsave(d);
 }
-export async function removeRole(email) {
-  if (mode === "firebase") { const { F, db } = fb; return F.deleteDoc(F.doc(db, "roles", email)); }
-  const d = ldb(); delete d.roles[email]; lsave(d);
+export async function removeRole(email, username) {
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    await F.deleteDoc(F.doc(db, "roles", email));
+    if (username) { try { const l = await F.getDoc(F.doc(db, "logins", username)); if (l.exists() && l.data().email === email) await F.deleteDoc(l.ref); } catch {} }
+    return;
+  }
+  const d = ldb(); delete d.roles[email]; if (username && d.logins) delete d.logins[username]; lsave(d);
+}
+
+// Admin: give a user a new password. The free Firebase plan can't change
+// another user's password directly, so a new login is created for the same
+// username, all their work is moved to it, and the old login stops working.
+export async function resetUserPassword(r, newPassword) {
+  const username = usernameOf(r);
+  const oldEmail = r.email;
+  const newEmail = `${username}.r${Date.now().toString(36)}@${USERNAME_DOMAIN}`;
+  const COLLS = ["sos", "modules", "worksheets"];
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const uid = await createStaffAccount(newEmail, newPassword);
+    // 1) new login works (role + username → new email)
+    await F.setDoc(F.doc(db, "roles", newEmail), { role: r.role, name: r.name || "", username });
+    await F.setDoc(F.doc(db, "logins", username), { email: newEmail });
+    // 2) move all of the user's work to the new login
+    let moved = 0;
+    for (const c of COLLS) {
+      const snap = await F.getDocs(F.query(F.collection(db, c), F.where("ownerEmail", "==", oldEmail)));
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = F.writeBatch(db);
+        snap.docs.slice(i, i + 400).forEach(d => batch.update(d.ref, { createdBy: uid, ownerEmail: newEmail }));
+        await batch.commit();
+      }
+      moved += snap.size;
+    }
+    // 3) old login loses access
+    await F.deleteDoc(F.doc(db, "roles", oldEmail));
+    return { moved };
+  }
+  const d = ldb();
+  d.logins = d.logins || {};
+  d.roles[newEmail] = { role: r.role, name: r.name || "", username };
+  d.logins[username] = newEmail;
+  let moved = 0;
+  for (const c of COLLS) for (const doc of Object.values(d[c] || {})) {
+    if (doc.ownerEmail === oldEmail) { doc.ownerEmail = newEmail; doc.createdBy = "local-" + newEmail; moved++; }
+  }
+  delete d.roles[oldEmail];
+  lsave(d);
+  return { moved };
+}
+
+// Any signed-in user: change their own password
+export async function changeOwnPassword(current, next) {
+  if (mode !== "firebase") return;
+  const u = fb.auth.currentUser; if (!u) throw new Error("Not signed in");
+  const cred = fb.A.EmailAuthProvider.credential(u.email, current);
+  await fb.A.reauthenticateWithCredential(u, cred);
+  await fb.A.updatePassword(u, next);
 }
 export async function createStaffAccount(email, password) {
   // Lets the admin create logins; uses a secondary app instance so the
@@ -339,8 +415,9 @@ export async function createStaffAccount(email, password) {
   const name = "secondary";
   const sec = app.getApps().find(a => a.name === name) || app.initializeApp(firebaseConfig, name);
   const a2 = fb.A.getAuth(sec);
-  await fb.A.createUserWithEmailAndPassword(a2, toEmail(email), password);
+  const cred = await fb.A.createUserWithEmailAndPassword(a2, toEmail(email), password);
   await fb.A.signOut(a2);
+  return cred.user.uid;
 }
 
 // ---------------------------------------------------------------- export / import (backup)

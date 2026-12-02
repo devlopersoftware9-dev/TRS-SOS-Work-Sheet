@@ -258,6 +258,7 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
 .voice-lang button.on { background: var(--primary); color: #fff; }
 .voice-live { flex-basis: 100%; text-align: right; background: rgba(27,35,51,.9); color: #fff; border-radius: 10px; padding: .4rem .7rem; font-size: .85rem; }
 @media print { .voice { display: none !important; } }
+.cred { background: #f4f7fc; border: 1px dashed #b9c6dc; border-radius: 10px; padding: .7rem .9rem; margin: .6rem 0; font-size: 1.02rem; line-height: 1.8; }
 .toast {
   position: fixed; left: 50%; bottom: calc(84px + var(--safe-b)); transform: translateX(-50%) translateY(20px);
   background: #1b2333; color: #fff; padding: .65rem 1.1rem; border-radius: 10px; font-size: .9rem;
@@ -510,6 +511,8 @@ body[data-view=login] { background: linear-gradient(160deg, #e9eef8 0%, #f6f1e3 
   .brand-title { font-size: .92rem; max-width: 52vw; }
   .logo { width: 34px; height: 34px; font-size: .75rem; }
   .user { margin-left: auto; }
+  #accountBtn { padding: .3rem .5rem; }
+  .hide-sm { display: none; }
   .nav {
     position: fixed; bottom: 0; left: 0; right: 0; background: var(--navy); margin: 0; z-index: 14;
     justify-content: space-around; padding: .3rem .3rem calc(.3rem + var(--safe-b));
