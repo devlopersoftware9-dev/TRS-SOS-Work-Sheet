@@ -6,19 +6,25 @@
   <meta name="theme-color" content="#14284b">
   <meta http-equiv="Cache-Control" content="no-cache">
   <title>SOS Work Sheet — The Royal School Gojra</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314284b'/%3E%3Ctext x='32' y='42' font-size='26' font-family='Arial' font-weight='700' fill='%23f2c14e' text-anchor='middle'%3ESOS%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TRS SOS">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <!-- load Firebase and app code in parallel (faster start) -->
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
   <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js">
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js">
-  <link rel="modulepreload" href="js/store.js?v=1.13.0">
-  <link rel="modulepreload" href="js/config.js?v=1.13.0">
+  <link rel="modulepreload" href="js/store.js?v=1.14.0">
+  <link rel="modulepreload" href="js/config.js?v=1.14.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <link rel="stylesheet" href="css/style.css?v=1.13.0">
+  <link rel="stylesheet" href="css/style.css?v=1.14.0">
 </head>
 <body>
   <div id="app">
@@ -53,10 +59,16 @@
     <main id="view" class="view"></main>
   </div>
 
+  <div class="install-bar" id="installBar" hidden>
+    <img src="icons/icon-192.png" alt="" width="40" height="40">
+    <div class="ib-text"><b>Install TRS SOS</b><span>Use it like an app on this phone</span></div>
+    <button class="btn sm primary" id="installNow">Install</button>
+    <button class="btn sm ghost" id="installLater" aria-label="Not now">✕</button>
+  </div>
   <div class="toast" id="toast"></div>
   <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard"></div></div>
   <div id="printRoot"></div>
 
-  <script type="module" src="js/app.js?v=1.13.0"></script>
+  <script type="module" src="js/app.js?v=1.14.0"></script>
 </body>
 </html>

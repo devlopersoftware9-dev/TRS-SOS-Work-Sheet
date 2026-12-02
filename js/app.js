@@ -1,10 +1,10 @@
-import * as S from "./store.js?v=1.13.0";
-import { APP_VERSION } from "./version.js?v=1.13.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.13.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.13.0";
-import { initModules } from "./module.js?v=1.13.0";
-import { initWorksheets } from "./ws.js?v=1.13.0";
-import { initVoice } from "./voice.js?v=1.13.0";
+import * as S from "./store.js?v=1.14.0";
+import { APP_VERSION } from "./version.js?v=1.14.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.14.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.14.0";
+import { initModules } from "./module.js?v=1.14.0";
+import { initWorksheets } from "./ws.js?v=1.14.0";
+import { initVoice } from "./voice.js?v=1.14.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -100,6 +100,48 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) chec
 // ------------------------------------------------------------------ boot
 initVoice({ toast });
 
+// ------------------------------------------------------------------ install as an app (PWA)
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let installEvt = null;
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installEvt = e; refreshInstallUI(); });
+addEventListener("appinstalled", () => { installEvt = null; refreshInstallUI(); toast("App installed ✓ Open it from your home screen.", "ok"); });
+const canOfferInstall = () => !isStandalone() && (installEvt || isIOS());
+function refreshInstallUI() {
+  $$(".install-btn").forEach(b => b.hidden = !canOfferInstall());
+  const bar = $("#installBar");
+  if (bar) bar.hidden = !(canOfferInstall() && st.user && !localStorage.getItem("install_dismissed") && matchMedia("(max-width: 900px)").matches);
+}
+async function installApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice.catch(() => ({}));
+    if (outcome === "accepted") installEvt = null;
+    refreshInstallUI();
+    return;
+  }
+  if (isIOS()) {
+    modal(`<h3>Install on iPhone / iPad</h3>
+      <ol class="ios-steps">
+        <li>Open this page in <b>Safari</b>.</li>
+        <li>Tap the <b>Share</b> button <span class="ios-share">⬆︎</span> at the bottom of the screen.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b>. The <b>TRS SOS</b> icon appears on your home screen.</li>
+      </ol>
+      <div class="modal-actions"><button class="btn primary" data-x>OK</button></div>`, c => c.querySelector("[data-x]").onclick = closeModal);
+    return;
+  }
+  modal(`<h3>Install the app</h3>
+    <p class="muted">Open the browser menu <b>⋮</b> and tap <b>Install app</b> or <b>Add to Home screen</b>.</p>
+    <div class="modal-actions"><button class="btn primary" data-x>OK</button></div>`, c => c.querySelector("[data-x]").onclick = closeModal);
+}
+document.addEventListener("click", e => {
+  if (e.target.closest(".install-btn")) installApp();
+  if (e.target.closest("#installNow")) installApp();
+  if (e.target.closest("#installLater")) { localStorage.setItem("install_dismissed", "1"); refreshInstallUI(); }
+});
+
 (async function boot() {
   const mode = await S.init();
   $("#demoBanner").hidden = mode !== "local";
@@ -112,6 +154,7 @@ initVoice({ toast });
 
 let unsubSettings = null;
 function startApp() {
+  setTimeout(refreshInstallUI, 1500);
   $("#topbar").hidden = false;
   $("#roleChip").textContent = st.user.role === "admin" ? "Admin" : st.user.role === "coordinator" ? "Coordinator" : "Teacher";
   $("#roleChip").className = "role-chip " + st.user.role;
@@ -206,10 +249,12 @@ function renderLogin() {
         <label>Username<input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. sana"></label>
         <label>Password<input type="password" name="password" required autocomplete="current-password" placeholder="••••••••"></label>
         <button class="btn primary block lg" type="submit">Login →</button>
+        <button type="button" class="btn ghost block install-btn" hidden>📲 Install app on this phone</button>
         ${S.getMode() === "local" ? `<p class="hint">Demo mode: use username <b>admin</b> for Admin, any other name for Teacher. Any password works.</p>` : `<p class="hint">Don't have a username? Ask the school Admin.</p>`}
       </form>
     </div>
   </section>`;
+  refreshInstallUI();
   $("#loginForm").onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -784,6 +829,7 @@ function openAccount() {
   if (!st.user) return;
   modal(`<h3>My account</h3>
     <p class="muted"><b>${esc(st.user.name || S.toUsername(st.user.email))}</b> · ${esc(st.user.role)}</p>
+    <button type="button" class="btn ghost block install-btn" ${canOfferInstall() ? "" : "hidden"}>📲 Install app on this phone</button>
     <h4 style="margin:.8rem 0 .4rem">Change my password</h4>
     <div class="stack">
       <label>Current password<input type="password" id="apCur" autocomplete="current-password"></label>
