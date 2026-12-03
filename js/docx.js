@@ -1,7 +1,7 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.14.0";
-import { sanitize } from "./richtext.js?v=1.14.0";
+import { zip } from "./xlsx.js?v=1.15.0";
+import { sanitize } from "./richtext.js?v=1.15.0";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
@@ -22,6 +22,7 @@ function rPr(o = {}) {
   if (o.caps) p += "<w:caps/>";
   if (o.color) p += `<w:color w:val="${o.color}"/>`;
   if (o.spacing) p += `<w:spacing w:val="${o.spacing}"/>`;
+  if (o.pos) p += `<w:position w:val="${o.pos}"/>`;
   if (o.sz) p += `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>`;
   if (o.u) p += `<w:u w:val="single"/>`;
   if (o.vert) p += `<w:vertAlign w:val="${o.vert}"/>`;
@@ -89,6 +90,20 @@ async function imageRun(ctx, img, maxW = TEXT_W) {
   const n = ++ctx.imgN, rid = `rIdImg${n}`;
   ctx.media.push({ rid, name: `media/image${n}.${ext}`, bytes, ext });
   return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${n}" name="Picture ${n}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="image${n}.${ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
+// Inline picture from a file in the app (e.g. the school logo), heightIn inches
+async function fileImageRun(ctx, url, heightIn) {
+  try {
+    const r = await fetch(url); if (!r.ok) return "";
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    const ext = /\.png$/i.test(url) ? "png" : "jpg";
+    const dims = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([560, 243]); im.src = url; });
+    const h = Math.round(heightIn * 914400), w = Math.round(h * dims[0] / dims[1]);
+    const n = ++ctx.imgN, rid = `rIdImg${n}`;
+    ctx.media.push({ rid, name: `media/image${n}.${ext}`, bytes, ext });
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${w}" cy="${h}"/><wp:docPr id="${n}" name="Logo ${n}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${n}" name="logo.${ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  } catch { return ""; }
 }
 
 const INLINE = new Set(["strong", "em", "u", "sub", "sup", "br", "img", "#text"]);
@@ -319,7 +334,9 @@ export async function buildWorksheetDocx(d, s, getImage, h) {
   const line = () => tp(TAB, { leader: "underscore", before: 160, after: 0 });
   const total = h.totalMarks(d), wsSet = s.worksheet || {};
   let out = "";
-  out += tp(run((s.schoolName || "").toUpperCase(), { b: true, sz: 21 }) + TAB + run("Total Marks ", { b: true }) + run("_______ /" + total), { after: 60 });
+  const logo = await fileImageRun(ctx, "icons/school-logo.jpg", 0.43);
+  const up = logo ? 18 : 0;   // lift the text to the middle of the logo
+  out += tp((logo ? logo + run("  ") : "") + run((s.schoolName || "").toUpperCase(), { b: true, sz: 21, pos: up }) + TAB + run("Total Marks ", { b: true, pos: up }) + run("_______ /" + total, { pos: up }), { after: 60 });
   out += tp(run("CLASS ", { b: true }) + run(d.cls) + TAB + run("SUBJECT ", { b: true }) + run(d.subject + (d.title ? " · " + d.title : "")), { after: 60 });
   out += tp(run("Name ", { b: true }) + TAB, { leader: "dot", after: 60 });
   if (wsSet.showRoll) out += tp(run("Roll No. ", { b: true }) + TAB, { leader: "dot", after: 60 });

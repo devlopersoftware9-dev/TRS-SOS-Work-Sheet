@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.14.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.14.0";
+import * as S from "./store.js?v=1.15.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.15.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -318,7 +318,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.14.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.15.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -478,6 +478,7 @@ export function initWorksheets(ctx) {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
       const build = await buildWorksheetHTML(d, id);
+      await new Promise(res => { const im = new Image(); im.onload = im.onerror = res; im.src = "icons/school-logo.jpg"; });   // logo ready before printing
       try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
       const wrap = c.querySelector(".wpv"); if (!wrap) return;
       const draw = () => { wrap.innerHTML = `<div class="wsdoc-screen a5">${build($("#wpKey").checked)}</div>`; };
@@ -536,7 +537,7 @@ export function initWorksheets(ctx) {
         <table class="w-frame"><thead><tr><td><div class="w-sp"></div></td></tr></thead><tfoot><tr><td><div class="w-sp"></div></td></tr></tfoot>
         <tbody><tr><td class="w-cell"><div class="w-cols">
           <div class="w-head">
-            <div class="w-hr"><b class="w-school">${esc((s.schoolName || "").toUpperCase())}</b><span><b>Total Marks</b> <span class="w-tm"></span> /${total}</span></div>
+            <div class="w-hr w-hr1"><span class="w-brand"><img class="w-logo" src="icons/school-logo.jpg" alt=""><b class="w-school">${esc((s.schoolName || "").toUpperCase())}</b></span><span><b>Total Marks</b> <span class="w-tm"></span> /${total}</span></div>
             <div class="w-hr"><span><b>CLASS</b> ${esc(d.cls)}</span><span><b>SUBJECT</b> ${esc(d.subject)}${d.title ? " · " + esc(d.title) : ""}</span></div>
             <div class="w-hr"><span class="w-name"><b>Name</b> <span class="w-dots"></span></span>${wsSet.showRoll ? `<span><b>Roll No.</b> <span class="w-dots s"></span></span>` : ""}${wsSet.showDate ? `<span><b>Date</b> <span class="w-dots s"></span></span>` : ""}</div>
             ${key ? `<div class="w-keyhead">ANSWER KEY</div>` : ""}
@@ -551,7 +552,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.14.0");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.15.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

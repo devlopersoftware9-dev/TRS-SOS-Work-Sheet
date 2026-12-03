@@ -1,10 +1,10 @@
-import * as S from "./store.js?v=1.14.0";
-import { APP_VERSION } from "./version.js?v=1.14.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.14.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.14.0";
-import { initModules } from "./module.js?v=1.14.0";
-import { initWorksheets } from "./ws.js?v=1.14.0";
-import { initVoice } from "./voice.js?v=1.14.0";
+import * as S from "./store.js?v=1.15.0";
+import { APP_VERSION } from "./version.js?v=1.15.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.15.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.15.0";
+import { initModules } from "./module.js?v=1.15.0";
+import { initWorksheets } from "./ws.js?v=1.15.0";
+import { initVoice } from "./voice.js?v=1.15.0";
 
 // ------------------------------------------------------------------ state
 const st = {

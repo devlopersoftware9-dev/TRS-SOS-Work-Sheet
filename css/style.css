@@ -425,6 +425,9 @@ body[data-view=editor] .install-bar, body[data-view=meditor] .install-bar, body[
 .w-head { break-inside: avoid; margin-bottom: 3mm; }
 .w-hr { display: flex; justify-content: space-between; gap: 6mm; margin-bottom: 1.8mm; }
 .w-school { letter-spacing: .3pt; }
+.w-hr1 { align-items: center; }
+.w-brand { display: flex; align-items: center; gap: 2.5mm; }
+.w-logo { height: 11mm; width: auto; display: block; border-radius: 1mm; }
 .w-tm { display: inline-block; width: 16mm; border-bottom: .8pt solid #111; }
 .w-name { flex: 1; display: flex; gap: 2mm; }
 .w-dots { flex: 1; display: inline-block; border-bottom: 1pt dotted #111; min-width: 30mm; }
