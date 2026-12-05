@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher writes the Book
 // part (what is covered from the book) and the Project, then submits.
-import * as S from "./store.js?v=1.19.0";
-import { printedOn } from "./print.js?v=1.19.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.0";
+import * as S from "./store.js?v=1.19.1";
+import { printedOn } from "./print.js?v=1.19.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.1";
 
 const COLL = "breakdowns";
 
@@ -259,19 +259,16 @@ export function initBreakdowns(ctx) {
       <div class="y-sum">
         <div class="y-bar"><div style="width:${pct}%"></div></div>
         <span><b>${sm.f}</b> of ${sm.n} months filled</span>
-        <span class="y-k ok">Submitted ${sm.sub}</span><span class="y-k dr">Draft ${sm.draft}</span><span class="y-k no">Not filled ${sm.none}</span>
       </div>
       <table class="y-tbl">
-        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th><th>Book</th><th>Project</th><th class="y-s">Status</th></tr></thead>
+        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th><th>Book</th><th>Project</th></tr></thead>
         <tbody>${rows.map((r, i) => {
-          const st_ = r.d ? (STATUS[r.d.status] || STATUS.draft) : STATUS.none;
           return `<tr class="${r.d ? "" : "y-empty"}"><td class="y-n">${i + 1}</td><td class="y-m">${esc(r.month)}</td>
             <td>${r.d ? para(r.d.book) : `<span class="b-empty">Not filled yet</span>`}</td>
-            <td>${r.d ? para(r.d.project) : `<span class="b-empty">Not filled yet</span>`}</td>
-            <td class="y-s"><span class="y-k ${st_[1]}">${st_[0]}</span></td></tr>`;
+            <td>${r.d ? para(r.d.project) : `<span class="b-empty">Not filled yet</span>`}</td></tr>`;
         }).join("")}</tbody>
       </table>
-      <div class="b-sigs">${["Teacher", "Coordinator", "Principal"].map(x => `<div class="b-sig"><div class="line"></div>${x}</div>`).join("")}</div>
+      <div class="b-sigs">${["Coordinator", "Vice Principal", "Principal"].map(x => `<div class="b-sig"><div class="line"></div>${x}</div>`).join("")}</div>
       <div class="b-stamp">Printed on ${esc(printedOn())}</div>
     </td></tr></tbody></table>`}</div>`;
   }
