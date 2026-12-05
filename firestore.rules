@@ -1,36 +1,64 @@
 rules_version = '2';
-// Only users with a document in "roles" can read or write data.
-// Teachers see and edit only their own SOS sheets, class modules and worksheets.
-// Coordinators can view and print everything. Admins can do everything.
+// Roles
+//  - Super Admin (login "admin"): everything, manages Admins, sees the Delete Log.
+//  - Admin: only the permissions the Super Admin ticked (roles/{email}.perms).
+//  - Coordinator: view and print everyone's work.
+//  - Teacher: own SOS, modules and worksheets only.
+// Every delete of an SOS, module or worksheet must write a Delete Log entry in the same step.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function myRole() {
-      let email = request.auth.token.get('email', '');
-      let path = /databases/$(database)/documents/roles/$(email.lower());
-      return email != '' && exists(path) ? get(path).data.role : 'none';
+    function myEmail() { return request.auth.token.get('email', '').lower(); }
+    function roleDoc() { return get(/databases/$(database)/documents/roles/$(myEmail())).data; }
+    function hasRole() { return request.auth != null && myEmail() != '' && exists(/databases/$(database)/documents/roles/$(myEmail())); }
+    function myRole()  { return hasRole() ? roleDoc().role : 'none'; }
+    function isSuper() { return request.auth != null && (myEmail() == 'admin@trs-sos.app' || myRole() == 'superadmin'); }
+    function isMember() { return isSuper() || myRole() in ['teacher', 'coordinator', 'admin']; }
+    function perm(k) { return isSuper() || (myRole() == 'admin' && roleDoc().get('perms', {}).get(k, false) == true); }
+    function readsAll() { return isSuper() || myRole() == 'coordinator' || perm('viewAll') || perm('editAll') || perm('deleteWork') || perm('backup') || perm('users'); }
+    function editsAll() { return perm('editAll'); }
+    // Password reset by an Admin with "users": moves a teacher's work to the new login
+    function ownerMoveOnly() {
+      return perm('users') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy', 'ownerEmail']);
     }
-    function isMember() { return request.auth != null && myRole() in ['teacher', 'coordinator', 'admin']; }
-    function isStaff()  { return request.auth != null && myRole() in ['coordinator', 'admin']; }
-    function isAdmin()  { return request.auth != null && myRole() == 'admin'; }
+    function loggedDelete(coll, id) {
+      return getAfter(/databases/$(database)/documents/logs/$(coll + '__' + id + '__' + string(resource.data.createdAt.toMillis()))).data.by == request.auth.uid;
+    }
 
-    // App settings: all members can read, only Admin can change
+    // App settings: members read. Super Admin changes all; an Admin only what is ticked.
     match /config/{docId} {
       allow read: if isMember();
-      allow write: if isAdmin();
+      allow create: if isSuper();
+      allow update: if isSuper()
+        || (perm('lists') && perm('formSettings'))
+        || (perm('lists') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sessions', 'classes', 'subjects', 'months', 'updatedAt']))
+        || (perm('formSettings') && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['sessions', 'classes', 'subjects', 'months']));
+      allow delete: if isSuper();
     }
 
-    // Users / roles: each user can read their own role; only Admin can list or change
+    // Users / roles. Only the Super Admin manages Admins.
+    // An Admin with "users" manages Teachers and Coordinators only.
     match /roles/{email} {
-      allow get: if request.auth != null && request.auth.token.get('email', '').lower() == email;
-      allow read, write: if isAdmin();
+      allow get: if request.auth != null && myEmail() == email;
+      allow read: if isSuper() || perm('users');
+      allow write: if isSuper();
+      allow create: if perm('users') && request.resource.data.role in ['teacher', 'coordinator'];
+      allow update: if perm('users') && resource.data.role in ['teacher', 'coordinator'] && request.resource.data.role in ['teacher', 'coordinator'];
+      allow delete: if perm('users') && resource.data.role in ['teacher', 'coordinator'];
     }
 
     // Username → current login email (used on the login screen before signing in)
     match /logins/{username} {
       allow get: if true;
       allow list: if false;
-      allow write: if isAdmin();
+      allow write: if isSuper() || perm('users');
+    }
+
+    // Delete Log: anyone who deletes writes their own entry; only the Super Admin reads it
+    match /logs/{logId} {
+      allow create: if isMember() && request.resource.data.by == request.auth.uid && request.resource.data.at == request.time;
+      allow read, delete: if isSuper();
+      allow update: if false;
     }
 
     // SOS sheets: teachers see and edit only their own (any time)
@@ -38,85 +66,88 @@ service cloud.firestore {
       function isOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
       // resource == null lets a teacher check whether an SOS already exists
-      allow get: if isStaff() || (isMember() && (resource == null || isOwner()));
-      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow get: if readsAll() || (isMember() && (resource == null || isOwner()));
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
 
-      allow create: if isMember()
-        && request.resource.data.status == 'draft'
-        && request.resource.data.createdBy == request.auth.uid;
+      allow create: if isSuper()
+        || (isMember()
+            && request.resource.data.status == 'draft'
+            && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if isAdmin()
+      allow update: if editsAll() || ownerMoveOnly()
         || (isMember()
             && isOwner()
             && request.resource.data.status in ['draft', 'submitted', 'locked']
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['rows', 'teacherName', 'status', 'submittedAt', 'printedAt', 'updatedAt', 'updatedBy']));
 
-      allow delete: if isAdmin();
+      allow delete: if perm('deleteWork') && loggedDelete('sos', batchId);
     }
 
     // Class modules (lesson plans): same ownership rules as SOS
     match /modules/{modId} {
       function isModOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
-      allow get: if isStaff() || (isMember() && (resource == null || isModOwner()));
-      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow get: if readsAll() || (isMember() && (resource == null || isModOwner()));
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
 
-      allow create: if isMember()
-        && request.resource.data.status == 'draft'
-        && request.resource.data.createdBy == request.auth.uid;
+      allow create: if isSuper()
+        || (isMember()
+            && request.resource.data.status == 'draft'
+            && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if isAdmin()
+      allow update: if editsAll() || ownerMoveOnly()
         || (isMember()
             && isModOwner()
             && request.resource.data.status in ['draft', 'submitted']
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['lessons', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
 
-      allow delete: if isAdmin();
+      allow delete: if perm('deleteWork') && loggedDelete('modules', modId);
 
       // Pictures used in the module
       match /images/{imgId} {
         function ownsModule() {
           return get(/databases/$(database)/documents/modules/$(modId)).data.createdBy == request.auth.uid;
         }
-        allow read: if isStaff() || (isMember() && ownsModule());
-        allow create: if (isAdmin() || (isMember() && ownsModule()))
+        allow read: if readsAll() || (isMember() && ownsModule());
+        allow create: if (editsAll() || (isMember() && ownsModule()))
           && request.resource.data.data is string
           && request.resource.data.data.size() < 1000000;
-        allow delete: if isAdmin() || (isMember() && ownsModule());
+        allow delete: if editsAll() || perm('deleteWork') || (isMember() && ownsModule());
       }
     }
 
-    // Worksheets: each teacher sees and edits only their own
+    // Worksheets: each teacher sees and edits only their own (and may delete their own)
     match /worksheets/{wsId} {
       function isWsOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
-      allow get: if isStaff() || (isMember() && (resource == null || isWsOwner()));
-      allow list: if isStaff() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow get: if readsAll() || (isMember() && (resource == null || isWsOwner()));
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
 
-      allow create: if isMember()
-        && request.resource.data.status == 'draft'
-        && request.resource.data.createdBy == request.auth.uid;
+      allow create: if isSuper()
+        || (isMember()
+            && request.resource.data.status == 'draft'
+            && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if isAdmin()
+      allow update: if editsAll() || ownerMoveOnly()
         || (isMember()
             && isWsOwner()
             && request.resource.data.status in ['draft', 'submitted']
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['questions', 'title', 'layout', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
 
-      allow delete: if isAdmin() || (isMember() && isWsOwner());
+      allow delete: if (perm('deleteWork') || (isMember() && isWsOwner())) && loggedDelete('worksheets', wsId);
 
       match /images/{imgId} {
         function ownsWs() {
           return get(/databases/$(database)/documents/worksheets/$(wsId)).data.createdBy == request.auth.uid;
         }
-        allow read: if isStaff() || (isMember() && ownsWs());
-        allow create: if (isAdmin() || (isMember() && ownsWs()))
+        allow read: if readsAll() || (isMember() && ownsWs());
+        allow create: if (editsAll() || (isMember() && ownsWs()))
           && request.resource.data.data is string
           && request.resource.data.data.size() < 1000000;
-        allow delete: if isAdmin() || (isMember() && ownsWs());
+        allow delete: if editsAll() || perm('deleteWork') || (isMember() && ownsWs());
       }
     }
   }

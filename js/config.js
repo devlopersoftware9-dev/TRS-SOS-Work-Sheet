@@ -17,6 +17,20 @@ export const firebaseConfig = {
 // sana@trs-sos.app (no real email address needed).
 export const USERNAME_DOMAIN = "trs-sos.app";
 
+// The one Super Admin (full access, sees the delete log). Username: admin
+export const SUPER_EMAIL = "admin@trs-sos.app";
+
+// What the Super Admin can allow each Admin to do
+export const PERMISSIONS = [
+  ["viewAll", "See all teachers' SOS, modules and worksheets"],
+  ["editAll", "Edit other teachers' work"],
+  ["deleteWork", "Delete SOS, modules and worksheets"],
+  ["lists", "Add or change sessions, classes, subjects and months"],
+  ["formSettings", "Change form columns, signatures, module and worksheet settings"],
+  ["users", "Add teachers and reset their passwords"],
+  ["backup", "Download backups and Excel of everyone's work"]
+];
+
 // Default settings, saved to the database the first time an admin signs in.
 // Everything can be changed later from Settings.
 export const DEFAULT_SETTINGS = {

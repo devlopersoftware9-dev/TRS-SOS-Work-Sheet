@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN } from "./config.js?v=1.15.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.16.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -46,15 +46,16 @@ export async function init() {
         let cached = null;
         try { cached = JSON.parse(localStorage.getItem(key) || "null"); } catch {}
         if (cached && cached.role) {
-          currentUser = { uid: u.uid, email: u.email || "", role: cached.role, name: cached.name || "" };
+          currentUser = { uid: u.uid, email: u.email || "", role: cached.role, name: cached.name || "", perms: cached.perms || {} };
           authCb(currentUser);
         }
-        let role = null, name = "", failed = false;
+        let role = null, name = "", perms = {}, failed = false;
         if (u.email) {
           try {
             const r = await fs.getDoc(fs.doc(db, "roles", u.email.toLowerCase()));
-            if (r.exists()) { role = r.data().role || null; name = r.data().name || ""; }
+            if (r.exists()) { role = r.data().role || null; name = r.data().name || ""; perms = r.data().perms || {}; }
           } catch (e) { console.warn(e); failed = true; }
+          if ((u.email || "").toLowerCase() === SUPER_EMAIL) role = "superadmin";
         }
         if (failed && cached) return;                  // offline: keep the remembered role
         if (!role) {
@@ -64,9 +65,9 @@ export async function init() {
           currentUser = null;
           return authCb(null, "no-role");
         }
-        localStorage.setItem(key, JSON.stringify({ role, name }));
-        if (cached && cached.role === role && (cached.name || "") === name) return;  // nothing changed
-        currentUser = { uid: u.uid, email: u.email || "", role, name };
+        localStorage.setItem(key, JSON.stringify({ role, name, perms }));
+        if (cached && cached.role === role && (cached.name || "") === name && JSON.stringify(cached.perms || {}) === JSON.stringify(perms)) return;  // nothing changed
+        currentUser = { uid: u.uid, email: u.email || "", role, name, perms };
         authCb(currentUser);
       });
       return mode;
@@ -84,6 +85,17 @@ export async function init() {
 }
 export const getMode = () => mode;
 export const getUser = () => currentUser;
+
+// Permission check used everywhere in the app (the database rules check the same)
+export function can(u, perm) {
+  if (!u) return false;
+  if (u.role === "superadmin") return true;
+  if (u.role === "admin") return !!(u.perms && u.perms[perm]);
+  if (u.role === "coordinator") return perm === "viewAll";
+  return false;
+}
+export const isSuper = u => u?.role === "superadmin";
+export const seesAll = u => can(u, "viewAll") || can(u, "editAll") || can(u, "deleteWork");
 export const onAuth = cb => { authCb = cb; };
 
 // ---------------------------------------------------------------- auth
@@ -115,10 +127,10 @@ export const usernameOf = r => r.username || toUsername(r.email || "");
 export async function signIn(user, password) {
   const email = await loginEmailFor(user);
   if (mode === "firebase") return fb.A.signInWithEmailAndPassword(fb.auth, email, password);
-  // Demo mode: "admin" is Admin, everyone else is Teacher
+  // Demo mode: "admin" is the Super Admin, others use their saved role (default Teacher)
   const roles = ldb().roles;
-  const role = roles[email]?.role || (email.startsWith("admin") ? "admin" : "teacher");
-  currentUser = { uid: "local-" + email, email, role, name: roles[email]?.name || "" };
+  const role = email === SUPER_EMAIL ? "superadmin" : (roles[email]?.role || "teacher");
+  currentUser = { uid: "local-" + email, email, role, name: roles[email]?.name || "", perms: roles[email]?.perms || {} };
   localStorage.setItem("sos_user", JSON.stringify(currentUser));
   authCb(currentUser);
 }
@@ -166,6 +178,15 @@ export function watchSettings(cb) {
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
 }
+// Admins change only the settings they are allowed to (top-level keys)
+export async function updateSettings(changes) {
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    return F.updateDoc(F.doc(db, "config", "settings"), { ...changes, updatedAt: F.serverTimestamp() });
+  }
+  const d = ldb(); d.settings = { ...(d.settings || {}), ...changes }; lsave(d);
+}
+
 export async function saveSettings(s) {
   if (mode === "firebase") {
     const { F, db } = fb;
@@ -257,10 +278,96 @@ export async function updateBatch(id, changes, coll) {
   lsave(d);
 }
 
+// ---------------------------------------------------------------- delete log
+// Every delete writes a log entry (who, when, what) together with the delete,
+// in one step. The database refuses a delete of an SOS/module/worksheet
+// without its log entry. Only the Super Admin can read the log.
+const KIND_LABEL = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet" };
+export function docSummary(coll, d) {
+  if (!d) return "";
+  return [KIND_LABEL[coll] || coll, [d.cls, d.subject, d.title].filter(Boolean).join(" · "), [d.month, d.session].filter(Boolean).join(" ")].filter(Boolean).join(" — ");
+}
+const tsMillis = t => t ? (t.toMillis ? t.toMillis() : typeof t === "number" ? t : t.seconds ? t.seconds * 1000 : 0) : 0;
+const who = () => ({ by: currentUser?.uid || "", byName: currentUser?.name || "", byEmail: currentUser?.email || "", byRole: currentUser?.role || "" });
+
 export async function deleteBatch(id, coll) {
   coll = coll0(coll);
-  if (mode === "firebase") { const { F, db } = fb; return F.deleteDoc(F.doc(db, coll, id)); }
-  const d = ldb(); delete lcoll(d, coll)[id]; lsave(d);
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const ref = F.doc(db, coll, id);
+    const snap = await F.getDoc(ref);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const logId = `${coll}__${id}__${tsMillis(data.createdAt)}`;
+    const batch = F.writeBatch(db);
+    batch.set(F.doc(db, "logs", logId), {
+      kind: coll, docId: id, summary: docSummary(coll, data),
+      ownerName: data.teacherName || "", ownerEmail: data.ownerEmail || "",
+      ...who(), at: F.serverTimestamp(), data
+    });
+    batch.delete(ref);
+    return batch.commit();
+  }
+  const d = ldb(); const data = lcoll(d, coll)[id];
+  if (data) {
+    d.logs = d.logs || {};
+    d.logs[`${coll}__${id}__${tsMillis(data.createdAt)}_${Date.now()}`] = { kind: coll, docId: id, summary: docSummary(coll, data), ownerName: data.teacherName || "", ownerEmail: data.ownerEmail || "", ...who(), at: Date.now(), data: JSON.parse(JSON.stringify(data)) };
+    delete lcoll(d, coll)[id];
+  }
+  lsave(d);
+}
+
+// Log other deletions (a lesson, a question, a user, a list item…)
+export async function logEvent(e) {
+  try {
+    const entry = { kind: e.kind, docId: e.docId || "", parent: e.parent || "", summary: e.summary || "", ownerName: e.ownerName || "", ownerEmail: e.ownerEmail || "", ...who(), data: e.data ?? null };
+    if (mode === "firebase") {
+      const { F, db } = fb;
+      await F.setDoc(F.doc(db, "logs", "ev_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)), { ...entry, data: entry.data === undefined ? null : JSON.parse(JSON.stringify(entry.data)), at: F.serverTimestamp() });
+    } else {
+      const d = ldb(); d.logs = d.logs || {}; d.logs["ev_" + Date.now() + Math.random().toString(36).slice(2, 5)] = { ...entry, at: Date.now() }; lsave(d);
+    }
+  } catch (err) { console.warn("log failed", err); }
+}
+
+export function watchLogs(cb) {
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const q = F.query(F.collection(db, "logs"), F.orderBy("at", "desc"), F.limit(1000));
+    return F.onSnapshot(q, s => cb(s.docs.map(d => ({ id: d.id, ...d.data() }))), err => { console.error(err); cb([], err); });
+  }
+  const fire = () => cb(Object.entries(ldb().logs || {}).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.at - a.at));
+  localListeners.add(fire); fire();
+  return () => localListeners.delete(fire);
+}
+
+// Super Admin: put a deleted item back
+export async function restoreFromLog(l) {
+  if (["sos", "modules", "worksheets"].includes(l.kind)) {
+    if (mode === "firebase") {
+      const { F, db } = fb;
+      const ref = F.doc(db, l.kind, l.docId);
+      const now = await F.getDoc(ref);
+      if (now.exists()) throw new Error("Something with the same class, subject and month already exists. Delete or rename it first.");
+      return F.setDoc(ref, { ...l.data, createdAt: F.serverTimestamp() });
+    }
+    const d = ldb(); const c = lcoll(d, l.kind);
+    if (c[l.docId]) throw new Error("Something with the same class, subject and month already exists.");
+    c[l.docId] = { ...l.data, createdAt: Date.now() }; lsave(d); return;
+  }
+  if ((l.kind === "lesson" || l.kind === "question") && l.parent && l.docId) {
+    const coll = l.kind === "lesson" ? "modules" : "worksheets", field = l.kind === "lesson" ? "lessons" : "questions";
+    return updateBatch(l.parent, { [`${field}.${l.docId}`]: l.data }, coll);
+  }
+  if (l.kind === "user" && l.data && l.docId) {
+    if (mode === "firebase") { const { F, db } = fb; return F.setDoc(F.doc(db, "roles", l.docId), l.data); }
+    const d = ldb(); d.roles[l.docId] = l.data; lsave(d); return;
+  }
+  throw new Error("This item can't be restored automatically.");
+}
+export async function deleteLog(id) {
+  if (mode === "firebase") { const { F, db } = fb; return F.deleteDoc(F.doc(db, "logs", id)); }
+  const d = ldb(); if (d.logs) delete d.logs[id]; lsave(d);
 }
 
 // ownerUid: when set, only that user's documents (teachers see only their own).
@@ -340,14 +447,19 @@ export function watchRoles(cb) {
   localListeners.add(fire); fire();
   return () => localListeners.delete(fire);
 }
-export async function setRole(user, role, name) {
+export async function setRole(user, role, name, perms) {
   const username = user.includes("@") ? toUsername(user) : String(user).trim().toLowerCase();
   const email = await loginEmailFor(user);
   const data = { role, name: name || "", username };
+  if (role === "admin") data.perms = perms || {};
   if (mode === "firebase") { const { F, db } = fb; return F.setDoc(F.doc(db, "roles", email), data); }
   const d = ldb(); d.roles[email] = data; lsave(d);
 }
 export async function removeRole(email, username) {
+  let old = null;
+  if (mode === "firebase") { try { const { F, db } = fb; const r = await F.getDoc(F.doc(db, "roles", email)); old = r.exists() ? r.data() : null; } catch {} }
+  else old = ldb().roles[email] || null;
+  await logEvent({ kind: "user", docId: email, summary: `User ${username || toUsername(email)}${old?.name ? " (" + old.name + ")" : ""} · ${old?.role || ""}`, data: old });
   if (mode === "firebase") {
     const { F, db } = fb;
     await F.deleteDoc(F.doc(db, "roles", email));
@@ -369,7 +481,7 @@ export async function resetUserPassword(r, newPassword) {
     const { F, db } = fb;
     const uid = await createStaffAccount(newEmail, newPassword);
     // 1) new login works (role + username → new email)
-    await F.setDoc(F.doc(db, "roles", newEmail), { role: r.role, name: r.name || "", username });
+    await F.setDoc(F.doc(db, "roles", newEmail), { role: r.role, name: r.name || "", username, ...(r.role === "admin" ? { perms: r.perms || {} } : {}) });
     await F.setDoc(F.doc(db, "logins", username), { email: newEmail });
     // 2) move all of the user's work to the new login
     let moved = 0;
@@ -388,7 +500,7 @@ export async function resetUserPassword(r, newPassword) {
   }
   const d = ldb();
   d.logins = d.logins || {};
-  d.roles[newEmail] = { role: r.role, name: r.name || "", username };
+  d.roles[newEmail] = { role: r.role, name: r.name || "", username, ...(r.role === "admin" ? { perms: r.perms || {} } : {}) };
   d.logins[username] = newEmail;
   let moved = 0;
   for (const c of COLLS) for (const doc of Object.values(d[c] || {})) {

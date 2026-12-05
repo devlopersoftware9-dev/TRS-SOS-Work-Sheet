@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.15.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.15.0";
+import * as S from "./store.js?v=1.16.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.16.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -8,10 +8,10 @@ const lessonsSorted = m => Object.entries(m?.lessons || {}).map(([id, l]) => ({ 
   .sort((a, b) => (a.order || 0) - (b.order || 0));
 
 export function initModules(ctx) {
-  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible } = ctx;
+  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible } = ctx;
   const ms = { id: null, doc: null, unsub: null, unsubSos: null, unsubList: null, sos: null, dirty: {}, editors: {}, timer: null, saving: false, renderedKeys: "" };
   const sections = () => st.settings.moduleSections.filter(x => x.show);
-  const isOwnerOrAdmin = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role === "teacher");
+  const isOwnerOrAdmin = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role !== "coordinator");
 
   function cleanup() {
     [ms.unsub, ms.unsubSos, ms.unsubList].forEach(f => f && f());
@@ -117,7 +117,7 @@ export function initModules(ctx) {
             <button class="btn sm primary" data-open>Open</button>
             <button class="btn sm ghost" data-print>Print</button>
             <button class="btn sm ghost" data-word>⬇ Word</button>
-            ${isAdmin() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
+            ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
           </div></div>`;
       }).join("") + `</div>`;
     };
@@ -293,7 +293,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.15.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.16.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -327,6 +327,7 @@ export function initModules(ctx) {
         if (await confirmBox("Delete lesson?", `${l.topic ? `<b>${esc(l.topic)}</b>` : "This lesson"} will be deleted.`, "Delete", true)) {
           await flush();
           await S.updateBatch(ms.id, { [`lessons.${lid}`]: S.DELETE }, COLL);
+          S.logEvent({ kind: "lesson", docId: lid, parent: ms.id, summary: `Lesson${l.topic ? " \"" + String(l.topic).replace(/<[^>]*>/g, "").slice(0, 60) + "\"" : ""} in ${S.docSummary(COLL, ms.doc)}`, ownerName: ms.doc.teacherName, ownerEmail: ms.doc.ownerEmail, data: l });
           toast("Lesson deleted", "ok");
         }
       }
@@ -532,7 +533,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.15.0");
+      const { buildModuleDocx } = await import("./docx.js?v=1.16.0");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

@@ -565,3 +565,21 @@ body[data-view=editor] .install-bar, body[data-view=meditor] .install-bar, body[
   .page-head.row .btn { flex: 1; }
   .head-actions { width: 100%; }
 }
+
+/* ---- Super Admin, Admin permissions, Delete Log ---- */
+.tag.superadmin { background: #1f2a44; color: #fff; }
+.role-chip.superadmin { background: #1f2a44; color: #fff; }
+fieldset.perms { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .8rem .4rem; display: grid; gap: .35rem; margin: 0; }
+fieldset.perms legend { font-weight: 700; padding: 0 .3rem; font-size: .9rem; }
+fieldset.perms .tgl { font-size: .88rem; }
+.card .row, form .row { display: flex; align-items: center; }
+.row.between { justify-content: space-between; }
+.row.wrap { flex-wrap: wrap; }
+.row.gap { gap: .5rem; }
+.tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.log { width: 100%; border-collapse: collapse; font-size: .86rem; }
+table.log th, table.log td { border-bottom: 1px solid var(--line); padding: .45rem .5rem; text-align: left; vertical-align: top; }
+table.log th { background: #f6f7fb; font-weight: 700; white-space: nowrap; }
+table.log .nowrap { white-space: nowrap; }
+.card .filters { padding: 0; margin: 0; grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 700px) { .card .filters { grid-template-columns: 1fr 1fr; } table.log { font-size: .8rem; } }

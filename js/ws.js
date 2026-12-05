@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.15.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.15.0";
+import * as S from "./store.js?v=1.16.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.16.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -43,9 +43,9 @@ const blankItem = type => ({
 }[type]);
 
 export function initWorksheets(ctx) {
-  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible } = ctx;
+  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible } = ctx;
   const ws = { id: null, doc: null, unsub: null, unsubList: null, dirty: new Set(), top: {}, editors: {}, timer: null, saving: false };
-  const canEdit = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role === "teacher");
+  const canEdit = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role !== "coordinator");
 
   function cleanup() {
     [ws.unsub, ws.unsubList].forEach(f => f && f());
@@ -146,7 +146,7 @@ export function initWorksheets(ctx) {
             <button class="btn sm ghost" data-print>Print</button>
             <button class="btn sm ghost" data-word>⬇ Word</button>
             ${canEdit(b) ? `<button class="btn sm ghost" data-copy title="Make a copy to edit">Copy</button>` : ""}
-            ${canEdit(b) ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
+            ${canDelete() || (b.createdBy === st.user.uid && st.user.role !== "coordinator") ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
           </div></div>`;
       }).join("") + `</div>`;
     };
@@ -318,7 +318,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.15.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.16.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -354,7 +354,9 @@ export function initWorksheets(ctx) {
       if (e.target.closest("[data-mv]")) { await flush(); return moveQ(qid, +e.target.closest("[data-mv]").dataset.mv); }
       if (e.target.closest("[data-dq]")) {
         if (await confirmBox("Delete question?", "This question and everything in it will be removed.", "Delete", true)) {
-          await flush(); await S.updateBatch(ws.id, { [`questions.${qid}`]: S.DELETE }, COLL); toast("Question deleted", "ok");
+          await flush(); await S.updateBatch(ws.id, { [`questions.${qid}`]: S.DELETE }, COLL);
+          S.logEvent({ kind: "question", docId: qid, parent: ws.id, summary: `Question${q?.title ? " \"" + String(q.title).slice(0, 60) + "\"" : ""} in ${S.docSummary(COLL, ws.doc)}`, ownerName: ws.doc.teacherName, ownerEmail: ws.doc.ownerEmail, data: q || null });
+          toast("Question deleted", "ok");
         }
         return;
       }
@@ -552,7 +554,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.15.0");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.16.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

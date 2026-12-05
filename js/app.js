@@ -1,10 +1,11 @@
-import * as S from "./store.js?v=1.15.0";
-import { APP_VERSION } from "./version.js?v=1.15.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.15.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.15.0";
-import { initModules } from "./module.js?v=1.15.0";
-import { initWorksheets } from "./ws.js?v=1.15.0";
-import { initVoice } from "./voice.js?v=1.15.0";
+import * as S from "./store.js?v=1.16.0";
+import { APP_VERSION } from "./version.js?v=1.16.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.16.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.16.0";
+import { initModules } from "./module.js?v=1.16.0";
+import { initWorksheets } from "./ws.js?v=1.16.0";
+import { initVoice } from "./voice.js?v=1.16.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.16.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -26,8 +27,16 @@ const st = {
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const isStaff = () => ["admin", "coordinator"].includes(st.user?.role);
-const isAdmin = () => st.user?.role === "admin";
+// Roles: one Super Admin (everything), Admins (only what the Super Admin allows),
+// Coordinators (view/print all) and Teachers (own work only).
+const can = p => S.can(st.user, p);
+const isSuper = () => S.isSuper(st.user);
+const isStaff = () => S.seesAll(st.user);            // sees everyone's work
+const isAdmin = () => can("editAll");                // may edit anyone's work
+const canDelete = () => can("deleteWork");
+const SET_TABS = [["general", "General", "formSettings"], ["lists", "Class / Subject / Month", "lists"], ["columns", "Form Columns", "formSettings"], ["sigs", "Signatures", "formSettings"], ["module", "Class Module", "formSettings"], ["worksheet", "Worksheet", "formSettings"], ["users", "Users", "users"], ["backup", "Backup", "backup"], ["log", "Delete Log", "super"]];
+const myTabs = () => SET_TABS.filter(t => t[2] === "super" ? isSuper() : can(t[2]));
+const ROLE_LABEL = { superadmin: "Super Admin", admin: "Admin", coordinator: "Coordinator", teacher: "Teacher" };
 const visible = list => (list || []).filter(x => !x.hidden).map(x => x.name);
 const pad = n => String(n).padStart(2, "0");
 const weekLabel = w => "Week " + pad(w);
@@ -64,9 +73,9 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
 
 // ------------------------------------------------------------------ class modules
 let _M = null;
-const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible }));
+const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible }));
 let _W = null;
-const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, statusBadge, visible }));
+const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible }));
 
 // Sections and their New / Saved tabs
 const SECTIONS = {
@@ -156,10 +165,10 @@ let unsubSettings = null;
 function startApp() {
   setTimeout(refreshInstallUI, 1500);
   $("#topbar").hidden = false;
-  $("#roleChip").textContent = st.user.role === "admin" ? "Admin" : st.user.role === "coordinator" ? "Coordinator" : "Teacher";
+  $("#roleChip").textContent = ROLE_LABEL[st.user.role] || "Teacher";
   $("#roleChip").className = "role-chip " + st.user.role;
   $("#roleChip").title = "App version " + APP_VERSION;
-  $$(".staff-admin").forEach(b => b.hidden = !isAdmin());
+  $$(".staff-admin").forEach(b => b.hidden = !myTabs().length);
   if (unsubSettings) unsubSettings();
   let first = true;
   let lastJSON = "";
@@ -169,7 +178,7 @@ function startApp() {
     lastJSON = j;
     st.settings = s; st.settingsExists = exists;
     $("#brandSchool").textContent = s.schoolName;
-    if (!exists && isAdmin()) { try { await S.saveSettings(s); } catch (e) { console.warn(e); } }
+    if (!exists && isSuper()) { try { await S.saveSettings(s); } catch (e) { console.warn(e); } }
     if (first) {
       first = false;
       // Every login / app start opens the New SOS page
@@ -365,6 +374,7 @@ function canEdit(b = st.batch) {
   if (!b) return false;
   if (isAdmin()) return true;
   if (st.user.role === "coordinator") return false;
+  if (b.createdBy && b.createdBy !== st.user.uid) return false;
   if (b.status === "submitted" && !st.settings.teacherCanEditSubmitted) return false;
   return true;
 }
@@ -688,7 +698,7 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
-          ${isAdmin() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
+          ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
         </div>
       </div>`;
     }).join("") + `</div>`;
@@ -852,24 +862,27 @@ $("#accountBtn").onclick = openAccount;
 
 // ------------------------------------------------------------------ settings (admin)
 function renderSettings() {
-  if (!isAdmin()) return go("home");
+  const tabs = myTabs();
+  if (!tabs.length) return go("home");
   const s = JSON.parse(JSON.stringify(st.settings));
-  const tab = sessionStorage.getItem("set_tab") || "general";
+  let tab = sessionStorage.getItem("set_tab") || tabs[0][0];
+  if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
+  const removed = [];   // list items deleted, logged when settings are saved
+  const savesSettings = can("lists") || can("formSettings");
   $("#view").innerHTML = `
   <section class="container">
     <div class="page-head row">
-      <div><h1>Settings</h1><p class="muted">Manage lists, form columns, signatures and users.</p></div>
-      <button class="btn primary" id="saveSet">Save Settings</button>
+      <div><h1>Settings</h1><p class="muted">${isSuper() ? "Manage lists, form columns, signatures, users and the delete log." : "The parts of the settings the Super Admin has allowed you to manage."}</p></div>
+      ${savesSettings ? `<button class="btn primary" id="saveSet">Save Settings</button>` : ""}
     </div>
     <div class="tabs" id="tabs">
-      ${[["general", "General"], ["lists", "Class / Subject / Month"], ["columns", "Form Columns"], ["sigs", "Signatures"], ["module", "Class Module"], ["worksheet", "Worksheet"], ["users", "Users"], ["backup", "Backup"]]
-        .map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("")}
+      ${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "active" : ""}">${l}</button>`).join("")}
     </div>
     <div id="tabBody"></div>
   </section>`;
   const body = $("#tabBody");
   let unsaved = false;
-  const markUnsaved = () => { unsaved = true; $("#saveSet").classList.add("pulse"); };
+  const markUnsaved = () => { unsaved = true; $("#saveSet")?.classList.add("pulse"); };
 
   const listEditor = (key, title) => `
     <div class="card">
@@ -891,7 +904,10 @@ function renderSettings() {
   const draw = t => {
     sessionStorage.setItem("set_tab", t);
     $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+    if (!tabs.some(x => x[0] === t)) return;
     if (st.unsubRoles && t !== "users") { st.unsubRoles(); st.unsubRoles = null; }
+    if (st.unsubLogs && t !== "log") { st.unsubLogs(); st.unsubLogs = null; }
+    if (t === "log") return drawLog();
     if (t === "general") body.innerHTML = `
       <div class="card stack">
         <div class="grid-2">
@@ -1020,65 +1036,96 @@ function renderSettings() {
 
   function drawUsers() {
     const fbMode = S.getMode() === "firebase";
+    const sup = isSuper();
     body.innerHTML = `
       <div class="grid-2 top">
         <div class="card stack">
-          <h3>Add user</h3>
-          <p class="muted">Only people with an account here can use the app. Create a username and password for each teacher.</p>
+          <h3 id="ufTitle">Add user</h3>
+          <p class="muted">Only people with an account here can use the app. Create a username and password for each person.</p>
           <form id="roleForm" class="stack">
             <label>Full name<input name="name" required placeholder="e.g. Ms. Sana Iqbal"></label>
             <label>Username<input name="email" required autocapitalize="none" spellcheck="false" placeholder="e.g. sana (lowercase letters and numbers)"></label>
-            <label>Role<select name="role">
-              <option value="teacher">Teacher: own SOS only; create, edit, submit, print</option>
-              <option value="coordinator">Coordinator: view and print all SOS and modules</option>
-              <option value="admin">Admin: everything, including settings and users</option></select></label>
+            <label>Role<select name="role" id="ufRole">
+              <option value="teacher">Teacher: own SOS, modules and worksheets only</option>
+              <option value="coordinator">Coordinator: view and print everyone's work</option>
+              ${sup ? `<option value="admin">Admin: only the permissions you tick below</option>` : ""}</select></label>
+            ${sup ? `<fieldset class="perms" id="ufPerms" hidden>
+              <legend>What can this Admin do?</legend>
+              ${PERMISSIONS.map(([k, l]) => `<label class="tgl"><input type="checkbox" name="p_${k}"> ${esc(l)}</label>`).join("")}
+              <p class="hint">Only you (Super Admin) can see the Delete Log and manage Admins.</p>
+            </fieldset>` : ""}
             ${fbMode ? `<label>Password (at least 6 characters)<input name="password" type="text" minlength="6" placeholder="Required for new users"></label>
-            <p class="hint">To change only the role or name of an existing user, leave the password blank. To change a password, use 🔑 in the users list.</p>` : ""}
-            <button class="btn primary">Save User</button>
+            <p class="hint">To change only the role, name or permissions of an existing user, leave the password blank. To change a password, use 🔑 in the users list.</p>` : ""}
+            <div class="row gap"><button class="btn primary" id="ufSave">Save User</button><button type="button" class="btn ghost" id="ufCancel" hidden>Cancel</button></div>
           </form>
         </div>
         <div class="card">
           <h3>Users</h3>
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
-          <p class="hint">🔑 sets a new password for a user (their work stays with them). ✕ removes a user's access immediately.</p>
+          <p class="hint">✎ changes an Admin's permissions. 🔑 sets a new password (their work stays with them). ✕ removes access immediately.</p>
           <table class="perm">
-            <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th></tr>
-            <tr><td>Sees only own SOS, modules & worksheets</td><td>✓</td><td>—</td><td>—</td></tr>
-            <tr><td>Sees everyone's work</td><td>—</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Create / edit SOS, modules & worksheets</td><td>Own only</td><td>—</td><td>✓</td></tr>
-            <tr><td>Print</td><td>✓</td><td>✓</td><td>✓</td></tr>
-            <tr><td>Edit other teachers' work</td><td>—</td><td>—</td><td>✓</td></tr>
-            <tr><td>Delete SOS</td><td>—</td><td>—</td><td>✓</td></tr>
-            <tr><td>Settings & Users</td><td>—</td><td>—</td><td>✓</td></tr>
+            <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th><th>Super</th></tr>
+            <tr><td>Create, edit and print own work</td><td>✓</td><td>—</td><td>✓</td><td>✓</td></tr>
+            <tr><td>See everyone's work</td><td>—</td><td>✓</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Edit other teachers' work</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Delete SOS, modules, worksheets</td><td>Own worksheets</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Sessions, classes, subjects, months</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Other settings</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Add teachers, reset passwords</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Manage Admins, Delete Log</td><td>—</td><td>—</td><td>—</td><td>✓</td></tr>
           </table>
         </div>
       </div>`;
+    const form = $("#roleForm"), roleSel = $("#ufRole"), permBox = $("#ufPerms");
+    const syncPerms = () => { if (permBox) permBox.hidden = roleSel.value !== "admin"; };
+    roleSel.onchange = syncPerms;
+    const resetForm = () => {
+      form.reset(); form.email.readOnly = false; $("#ufTitle").textContent = "Add user"; $("#ufCancel").hidden = true; syncPerms();
+    };
+    $("#ufCancel").onclick = resetForm;
+    const editUser = r => {
+      form.name.value = r.name || ""; form.email.value = S.usernameOf(r); form.email.readOnly = true;
+      roleSel.value = r.role;
+      PERMISSIONS.forEach(([k]) => { const c = form["p_" + k]; if (c) c.checked = !!r.perms?.[k]; });
+      $("#ufTitle").textContent = "Edit " + (r.name || S.usernameOf(r)); $("#ufCancel").hidden = false; syncPerms();
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     if (st.unsubRoles) st.unsubRoles();
     st.unsubRoles = S.watchRoles(list => {
       const el = $("#roleList"); if (!el) return;
-      const ord = { admin: 0, coordinator: 1, teacher: 2 };
-      list.sort((a, b) => (ord[a.role] - ord[b.role]) || (a.name || a.email).localeCompare(b.name || b.email));
+      list.forEach(r => { if (r.email === SUPER_EMAIL) r.role = "superadmin"; });
+      const ord = { superadmin: -1, admin: 0, coordinator: 1, teacher: 2 };
+      list.sort((a, b) => ((ord[a.role] ?? 3) - (ord[b.role] ?? 3)) || (a.name || a.email).localeCompare(b.name || b.email));
       const me = (st.user.email || "").toLowerCase();
+      const manageable = r => r.role === "superadmin" ? false : r.role === "admin" ? sup : true;
+      const permText = r => r.role === "admin" ? PERMISSIONS.filter(([k]) => r.perms?.[k]).map(([k]) => ({ viewAll: "view all", editAll: "edit all", deleteWork: "delete", lists: "lists", formSettings: "settings", users: "users", backup: "backup" }[k])).join(", ") || "no permissions yet" : "";
       el.innerHTML = list.length ? list.map((r, i) => `
-        <div class="le-row"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}</div></div>
-        <span class="tag ${r.role}">${r.role}</span>
-        ${r.email === me ? `<button class="icon" data-mypw title="Change my password">🔑</button><span class="icon ph"></span>`
-          : `<button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`}</div>`).join("")
+        <div class="le-row"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}${permText(r) ? " · " + esc(permText(r)) : ""}</div></div>
+        <span class="tag ${r.role}">${esc(ROLE_LABEL[r.role] || r.role)}</span>
+        ${r.email === me ? `<button class="icon" data-mypw title="Change my password">🔑</button><span class="icon ph"></span><span class="icon ph"></span>`
+          : manageable(r) ? `${sup ? `<button class="icon" data-ed="${i}" title="Edit role / permissions">✎</button>` : `<span class="icon ph"></span>`}<button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`
+          : `<span class="icon ph"></span><span class="icon ph"></span><span class="icon ph"></span>`}</div>`).join("")
         : `<p class="muted">No users yet.</p>`;
       $$("[data-mypw]", el).forEach(b => b.onclick = openAccount);
+      $$("[data-ed]", el).forEach(b => b.onclick = () => editUser(list[+b.dataset.ed]));
       $$("[data-reset]", el).forEach(b => b.onclick = () => resetPasswordFlow(list[+b.dataset.reset]));
       $$("[data-rm]", el).forEach(b => b.onclick = async () => {
         const r = list[+b.dataset.rm];
         if (await confirmBox("Remove access?", `<b>${esc(r.name || S.usernameOf(r))}</b> will no longer be able to sign in. Their work will be kept.`, "Remove", true)) {
-          await S.removeRole(r.email, S.usernameOf(r)); toast("Access removed", "ok");
+          try { await S.removeRole(r.email, S.usernameOf(r)); toast("Access removed", "ok"); } catch (err) { toast(err.message, "err"); }
         }
       });
     });
-    $("#roleForm").onsubmit = async e => {
+    form.onsubmit = async e => {
       e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target));
-      if (!f.email.includes("@") && !/^[a-z0-9._-]{3,}$/i.test(f.email.trim())) return toast("Username must be at least 3 characters: a-z, 0-9, . _ -", "err");
-      const btn = e.target.querySelector("button"); btn.disabled = true;
+      const f = Object.fromEntries(new FormData(form));
+      f.email = form.email.value.trim();
+      if (!f.email.includes("@") && !/^[a-z0-9._-]{3,}$/i.test(f.email)) return toast("Username must be at least 3 characters: a-z, 0-9, . _ -", "err");
+      if (S.toEmail(f.email) === SUPER_EMAIL) return toast("This is the Super Admin account and can't be changed here.", "err");
+      if (f.role === "admin" && !sup) return toast("Only the Super Admin can add Admins.", "err");
+      const perms = {};
+      if (f.role === "admin") PERMISSIONS.forEach(([k]) => { perms[k] = !!form["p_" + k]?.checked; });
+      const btn = $("#ufSave"); btn.disabled = true;
       try {
         if (f.password) {
           try { await S.createStaffAccount(f.email, f.password); }
@@ -1086,12 +1133,91 @@ function renderSettings() {
             if (String(err.code).includes("email-already-in-use")) toast("This username already exists. Only the role and name were updated; the password is unchanged.", "");
             else throw err;
           }
-        } else if (fbMode && !(await confirmBox("No password?", "A password is required for new users. Do you only want to update an existing user's role and name?", "Yes, update"))) { btn.disabled = false; return; }
-        await S.setRole(f.email, f.role, f.name);
-        e.target.reset(); toast(`User saved ✓  Username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
+        } else if (fbMode && form.email.readOnly === false && !(await confirmBox("No password?", "A password is required for new users. Do you only want to update an existing user's role and name?", "Yes, update"))) { btn.disabled = false; return; }
+        await S.setRole(f.email, f.role, f.name, perms);
+        resetForm(); toast(`User saved ✓  Username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
       } catch (err) { toast(err.message, "err"); }
       btn.disabled = false;
     };
+    syncPerms();
+  }
+
+  // Super Admin only: who deleted what, and when
+  function drawLog() {
+    const lf = JSON.parse(sessionStorage.getItem("log_f") || "{}");
+    const KIND = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet", lesson: "Lesson", question: "Question", user: "User", setting: "Setting" };
+    body.innerHTML = `
+      <div class="card stack">
+        <div class="row between wrap gap">
+          <div><h3>Delete Log</h3><p class="muted">Every deletion: who deleted it, when, and what it was. Only you (Super Admin) can see this.</p></div>
+          <button class="btn dark" id="logXl">⬇ Excel</button>
+        </div>
+        <div class="filters">
+          <select data-lf="kind"><option value="">All types</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${lf.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <select data-lf="by"><option value="">Everyone</option></select>
+          <input data-lf="from" type="date" value="${esc(lf.from || "")}" title="From">
+          <input data-lf="to" type="date" value="${esc(lf.to || "")}" title="To">
+          <input data-lf="q" type="search" placeholder="Search…" value="${esc(lf.q || "")}">
+        </div>
+        <div class="tbl-wrap"><table class="log">
+          <thead><tr><th>When</th><th>Deleted by</th><th>Type</th><th>What</th><th>Teacher</th><th></th></tr></thead>
+          <tbody id="logRows"><tr><td colspan="6" class="loading">Loading…</td></tr></tbody>
+        </table></div>
+        <p class="hint">↺ Restore puts a deleted SOS, module, worksheet, lesson, question or user back. 🗑 removes an entry from this log.</p>
+      </div>`;
+    let all = [];
+    const whoName = l => l.byName || (l.byEmail ? S.toUsername(l.byEmail) : "—");
+    const filtered = () => {
+      const from = lf.from ? new Date(lf.from + "T00:00").getTime() : 0, to = lf.to ? new Date(lf.to + "T23:59:59").getTime() : Infinity, q = (lf.q || "").toLowerCase();
+      return all.filter(l => {
+        const t = S.tsToMs(l.at) || 0;
+        return (!lf.kind || l.kind === lf.kind) && (!lf.by || l.byEmail === lf.by) && t >= from && t <= to
+          && (!q || [l.summary, l.ownerName, whoName(l)].join(" ").toLowerCase().includes(q));
+      });
+    };
+    const paint = () => {
+      const tb = $("#logRows"); if (!tb) return;
+      const bySel = $('[data-lf="by"]', body);
+      const people = [...new Map(all.map(l => [l.byEmail, whoName(l)])).entries()].filter(([e]) => e);
+      bySel.innerHTML = `<option value="">Everyone</option>` + people.map(([e, n]) => `<option value="${esc(e)}" ${lf.by === e ? "selected" : ""}>${esc(n)}</option>`).join("");
+      const rows = filtered();
+      tb.innerHTML = rows.length ? rows.map(l => `
+        <tr data-id="${esc(l.id)}">
+          <td class="nowrap">${esc(fmtTime(l.at) || "just now")}</td>
+          <td><b>${esc(whoName(l))}</b><div class="muted sm">${esc(ROLE_LABEL[l.byRole] || "")}</div></td>
+          <td><span class="tag">${esc(KIND[l.kind] || l.kind)}</span></td>
+          <td>${esc(l.summary || "")}</td>
+          <td>${esc(l.ownerName || "")}</td>
+          <td class="nowrap">${["sos", "modules", "worksheets", "lesson", "question", "user"].includes(l.kind) && l.data ? `<button class="btn sm ghost" data-restore title="Put it back">↺ Restore</button>` : ""}<button class="icon danger-t" data-rmlog title="Remove from log">🗑</button></td>
+        </tr>`).join("") : `<tr><td colspan="6" class="muted">Nothing has been deleted${lf.kind || lf.by || lf.q || lf.from || lf.to ? " matching these filters" : " yet"}.</td></tr>`;
+    };
+    $$("[data-lf]", body).forEach(el => el.addEventListener(el.tagName === "INPUT" && el.type === "search" ? "input" : "change", () => {
+      lf[el.dataset.lf] = el.value; sessionStorage.setItem("log_f", JSON.stringify(lf)); paint();
+    }));
+    $("#logRows").onclick = async e => {
+      const tr = e.target.closest("tr[data-id]"); if (!tr) return;
+      const l = all.find(x => x.id === tr.dataset.id); if (!l) return;
+      if (e.target.closest("[data-restore]")) {
+        if (!(await confirmBox("Restore?", `<b>${esc(l.summary || "")}</b> will be put back.`, "Restore"))) return;
+        try { await S.restoreFromLog(l); toast("Restored ✓", "ok"); } catch (err) { toast(err.message, "err"); }
+      }
+      if (e.target.closest("[data-rmlog]")) {
+        if (!(await confirmBox("Remove log entry?", "This entry will be removed from the Delete Log for good.", "Remove", true))) return;
+        try { await S.deleteLog(l.id); } catch (err) { toast(err.message, "err"); }
+      }
+    };
+    $("#logXl").onclick = () => {
+      const rows = filtered();
+      if (!rows.length) return toast("Nothing to export", "err");
+      const data = [["When", "Deleted by", "Username", "Role", "Type", "What", "Teacher"]];
+      rows.forEach(l => data.push([fmtTime(l.at), whoName(l), l.byEmail ? S.toUsername(l.byEmail) : "", ROLE_LABEL[l.byRole] || "", KIND[l.kind] || l.kind, l.summary || "", l.ownerName || ""]));
+      downloadBlob(buildXlsx([{ name: "Delete Log", rows: data, widths: [20, 22, 16, 13, 13, 60, 22] }]), `Delete log ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    };
+    if (st.unsubLogs) st.unsubLogs();
+    st.unsubLogs = S.watchLogs((list, err) => {
+      if (err) { const tb = $("#logRows"); if (tb) tb.innerHTML = `<tr><td colspan="6" class="muted">Couldn't load the log: ${esc(err.message)}</td></tr>`; return; }
+      all = list; paint();
+    });
   }
 
   function bindTab(t) {
@@ -1115,6 +1241,7 @@ function renderSettings() {
         else if (a === "hide") arr[i][hideKey] = !arr[i][hideKey];
         else if (a === "del") {
           if (!(await confirmBox("Delete?", `"${esc(arr[i][labelKey])}" will be removed from the list.`, "Delete", true))) return;
+          removed.push({ list: container.dataset.list || (container.hasAttribute("data-cols") ? "columns" : container.hasAttribute("data-sigs") ? "signatures" : container.hasAttribute("data-msecs") ? "module sections" : container.hasAttribute("data-msigs") ? "module signatures" : "list"), item: arr[i] });
           arr.splice(i, 1);
         } else return;
         markUnsaved(); draw(t);
@@ -1192,11 +1319,21 @@ function renderSettings() {
   }
 
   $("#tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) draw(b.dataset.tab); };
-  $("#saveSet").onclick = async () => {
+  if ($("#saveSet")) $("#saveSet").onclick = async () => {
     const btn = $("#saveSet"); btn.disabled = true;
     try {
       if (!s.sessions.length || !s.classes.length || !s.subjects.length || !s.months.length) throw new Error("Each list must have at least one item");
-      await S.saveSettings(s); unsaved = false; btn.classList.remove("pulse"); toast("Settings saved ✓", "ok");
+      // An Admin saves only the parts they are allowed to change
+      if (isSuper()) await S.saveSettings(s);
+      else {
+        const LIST_KEYS = ["sessions", "classes", "subjects", "months"], changes = {};
+        Object.keys(s).forEach(k => {
+          if (k === "updatedAt" || !(LIST_KEYS.includes(k) ? can("lists") : can("formSettings"))) return;
+          if (JSON.stringify(s[k]) !== JSON.stringify(st.settings[k])) changes[k] = s[k];
+        });
+        if (Object.keys(changes).length) await S.updateSettings(changes);
+      } unsaved = false; btn.classList.remove("pulse"); toast("Settings saved ✓", "ok");
+      removed.splice(0).forEach(r => S.logEvent({ kind: "setting", summary: `Removed "${r.item.name || r.item.label || ""}" from ${r.list}`, data: r.item }));
     } catch (e) { toast(e.message, "err"); }
     btn.disabled = false;
   };
