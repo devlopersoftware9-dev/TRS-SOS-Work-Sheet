@@ -95,6 +95,28 @@ service cloud.firestore {
       allow delete: if perm('deleteWork') && loggedDelete('sos', batchId);
     }
 
+    // Breakdowns (Book + Project for each class, subject and month): same rules as SOS
+    match /breakdowns/{bdId} {
+      function isBdOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
+
+      allow get: if readsAll() || (isMember() && (resource == null || isBdOwner())) || myByEmail();
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
+
+      allow create: if isSuper()
+        || (isMember()
+            && request.resource.data.status == 'draft'
+            && request.resource.data.createdBy == request.auth.uid);
+
+      allow update: if editsAll() || ownerMoveOnly() || claimOnly()
+        || (isMember()
+            && isBdOwner()
+            && request.resource.data.status in ['draft', 'submitted']
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['book', 'project', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
+
+      allow delete: if perm('deleteWork') && loggedDelete('breakdowns', bdId);
+    }
+
     // Class modules (lesson plans): same ownership rules as SOS
     match /modules/{modId} {
       function isModOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }

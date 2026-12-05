@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.17.1";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.18.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -91,7 +91,7 @@ export const getUser = () => currentUser;
 // fully theirs, and the login's id is remembered for future assignments.
 async function claimMyWork(u) {
   const { F, db } = fb, email = u.email.toLowerCase();
-  for (const c of ["sos", "modules", "worksheets"]) {
+  for (const c of ["sos", "modules", "worksheets", "breakdowns"]) {
     const snap = await F.getDocs(F.query(F.collection(db, c), F.where("ownerEmail", "==", email)));
     const todo = snap.docs.filter(d => d.data().createdBy !== u.uid);
     for (let i = 0; i < todo.length; i += 400) {
@@ -247,7 +247,7 @@ export async function ensureBatch(id, meta, coll) {
     createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
     teacherName: currentUser?.role === "teacher" ? (currentUser?.name || "") : ""
   };
-  const init = coll === "sos" ? { rows: {} } : coll === "worksheets" ? { questions: {} } : { lessons: {} };
+  const init = coll === "sos" ? { rows: {} } : coll === "worksheets" ? { questions: {} } : coll === "breakdowns" ? { book: "", project: "" } : { lessons: {} };
   if (mode === "firebase") {
     const { F, db } = fb;
     const ref = F.doc(db, coll, id);
@@ -307,7 +307,7 @@ export async function updateBatch(id, changes, coll) {
 // Every delete writes a log entry (who, when, what) together with the delete,
 // in one step. The database refuses a delete of an SOS/module/worksheet
 // without its log entry. Only the Super Admin can read the log.
-const KIND_LABEL = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet" };
+const KIND_LABEL = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet", breakdowns: "Breakdown" };
 export function docSummary(coll, d) {
   if (!d) return "";
   return [KIND_LABEL[coll] || coll, [d.cls, d.subject, d.title].filter(Boolean).join(" · "), [d.month, d.session].filter(Boolean).join(" ")].filter(Boolean).join(" — ");
@@ -368,7 +368,7 @@ export function watchLogs(cb) {
 
 // Super Admin: put a deleted item back
 export async function restoreFromLog(l) {
-  if (["sos", "modules", "worksheets"].includes(l.kind)) {
+  if (["sos", "modules", "worksheets", "breakdowns"].includes(l.kind)) {
     if (mode === "firebase") {
       const { F, db } = fb;
       const ref = F.doc(db, l.kind, l.docId);
@@ -519,7 +519,7 @@ export async function resetUserPassword(r, newPassword) {
   const username = usernameOf(r);
   const oldEmail = r.email;
   const newEmail = `${username}.r${Date.now().toString(36)}@${USERNAME_DOMAIN}`;
-  const COLLS = ["sos", "modules", "worksheets"];
+  const COLLS = ["sos", "modules", "worksheets", "breakdowns"];
   if (mode === "firebase") {
     const { F, db } = fb;
     const uid = await createStaffAccount(newEmail, newPassword);
@@ -590,7 +590,7 @@ export async function assignDoc(coll, id, to) {
   await markPending(to);
 }
 // Everything owned by one login (even a removed user) → another user
-export async function transferWork(fromEmail, to, colls = ["sos", "modules", "worksheets"]) {
+export async function transferWork(fromEmail, to, colls = ["sos", "modules", "worksheets", "breakdowns"]) {
   const f = ownerFields(to); let moved = 0;
   if (mode === "firebase") {
     const { F, db } = fb;
@@ -614,10 +614,10 @@ export async function transferWork(fromEmail, to, colls = ["sos", "modules", "wo
 export async function workOwners() {
   const map = new Map();
   const add = (c, x) => {
-    const e = x.ownerEmail || "(unknown)"; const o = map.get(e) || { email: e, names: {}, sos: 0, modules: 0, worksheets: 0 };
+    const e = x.ownerEmail || "(unknown)"; const o = map.get(e) || { email: e, names: {}, sos: 0, modules: 0, worksheets: 0, breakdowns: 0 };
     o[c]++; if (x.teacherName) o.names[x.teacherName] = (o.names[x.teacherName] || 0) + 1; map.set(e, o);
   };
-  for (const c of ["sos", "modules", "worksheets"]) {
+  for (const c of ["sos", "modules", "worksheets", "breakdowns"]) {
     if (mode === "firebase") { const { F, db } = fb; (await F.getDocs(F.collection(db, c))).docs.forEach(d => add(c, d.data())); }
     else Object.values(ldb()[c] || {}).forEach(x => add(c, x));
   }

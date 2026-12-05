@@ -597,3 +597,55 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .upick-none { padding: .7rem .8rem; }
 .role-search { width: 100%; margin: .5rem 0 .4rem; }
 #roleList { max-height: 560px; overflow-y: auto; }
+
+/* =================================================================
+   BREAKDOWN (form + print)
+   ================================================================= */
+.bd-sel { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .8rem; }
+.bd-wait { text-align: center; padding: 1.6rem; margin-top: 1rem; }
+#bdBody { margin-top: 1rem; }
+.bd-title { margin: 0; }
+.bd-meta { display: flex; gap: .6rem; align-items: center; margin-top: .3rem; }
+.bd-part { border: 1px solid var(--line); border-radius: 12px; padding: .8rem; background: #fbfcfe; }
+.bd-head { display: flex; gap: .6rem; align-items: center; margin-bottom: .55rem; }
+.bd-head b { font-size: 1.05rem; color: var(--navy, #14284b); }
+.bd-ic { font-size: 1.4rem; }
+.bd-part textarea { width: 100%; min-height: 160px; resize: vertical; line-height: 1.5; font-size: 1rem; }
+.bd-actions .btn { min-width: 220px; }
+.bd-snip { font-size: .85rem; color: #4a5468; margin-top: .25rem; }
+
+.bdoc-screen { width: 210mm; max-width: 100%; margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.bdoc { font-family: "SOS Print", Calibri, Carlito, sans-serif; color: #111; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.b-pg { width: 100%; border-collapse: collapse; }
+.b-pg > thead > tr > td, .b-pg > tfoot > tr > td, .b-pg > tbody > tr > td { padding: 0 14mm; }
+.b-sp { height: 12mm; }
+.bdoc-screen .b-pg > tbody > tr > td { position: relative; }
+.b-top { text-align: center; border-bottom: 1.8pt solid #14284b; padding-bottom: 2.5mm; margin-bottom: 4mm; position: relative; }
+.b-top::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2.4pt; border-bottom: .6pt solid #14284b; }
+.b-school { font-size: 24pt; font-weight: 700; color: #14284b; letter-spacing: .6pt; line-height: 1.15; }
+.b-title { display: inline-block; margin-top: 2mm; background: #14284b; color: #fff; font-weight: 700; font-size: 12pt; letter-spacing: 2pt; text-transform: uppercase; padding: 1.2mm 8mm; border-radius: 1.5mm; }
+.b-info { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 5mm; }
+.b-info td { border: .8pt solid #14284b; padding: 1.8mm 2.5mm; font-size: 10.5pt; }
+.b-info td span { font-weight: 700; color: #14284b; margin-right: 1.8mm; }
+.b-info td span::after { content: ":"; }
+.b-info td b { font-weight: 400; }
+.b-box { border: .9pt solid #14284b; border-radius: 2mm; margin-bottom: 5mm; break-inside: auto; }
+.b-bh { display: flex; align-items: baseline; gap: 3mm; background: #eef2f9; border-bottom: .9pt solid #14284b; padding: 1.8mm 3mm; border-radius: 2mm 2mm 0 0; }
+.b-tag { font-weight: 700; color: #14284b; font-size: 12.5pt; letter-spacing: .5pt; }
+.b-sub { font-size: 9pt; color: #5b6476; }
+.b-txt { padding: 3mm 3.5mm; font-size: 11.5pt; line-height: 1.5; min-height: 45mm; overflow-wrap: anywhere; }
+.b-empty { color: #999; }
+.b-by { font-size: 10.5pt; margin: 0 0 2mm; }
+.b-year { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10pt; margin-bottom: 4mm; }
+.b-year th { background: #14284b; color: #fff; font-weight: 700; padding: 1.8mm; border: .8pt solid #14284b; font-size: 10.5pt; }
+.b-year td { border: .6pt solid #333; padding: 1.8mm 2.2mm; vertical-align: top; line-height: 1.35; overflow-wrap: anywhere; }
+.b-year tr { break-inside: avoid; }
+.b-year .c-m { width: 25mm; font-weight: 700; color: #14284b; background: #eef2f9; text-align: center; vertical-align: middle; }
+.b-year thead { display: table-header-group; }
+.b-sigs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16mm; margin: 16mm 4mm 0; break-inside: avoid; }
+.b-sig { text-align: center; font-size: 9.5pt; font-weight: 700; color: #14284b; }
+.b-sig .line { border-top: .9pt solid #111; margin-bottom: 1.2mm; }
+.b-stamp { margin-top: 6mm; font-size: 7.5pt; color: #6b7486; text-align: right; }
+@media print {
+  #printRoot.bdp .bdoc { width: 210mm; }
+}

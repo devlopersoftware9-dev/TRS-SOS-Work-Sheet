@@ -1,11 +1,12 @@
-import * as S from "./store.js?v=1.17.1";
-import { APP_VERSION } from "./version.js?v=1.17.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.17.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.17.1";
-import { initModules } from "./module.js?v=1.17.1";
-import { initWorksheets } from "./ws.js?v=1.17.1";
-import { initVoice } from "./voice.js?v=1.17.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.17.1";
+import * as S from "./store.js?v=1.18.0";
+import { APP_VERSION } from "./version.js?v=1.18.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.18.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.18.0";
+import { initModules } from "./module.js?v=1.18.0";
+import { initWorksheets } from "./ws.js?v=1.18.0";
+import { initBreakdowns } from "./breakdown.js?v=1.18.0";
+import { initVoice } from "./voice.js?v=1.18.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.18.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -103,7 +104,7 @@ function picker(host, items, { placeholder = "Search name or username…", onCha
 }
 async function assignFlow(coll, id, b) {
   const users = (await oneShotRoles()).filter(r => r.email !== b.ownerEmail).sort((x, y) => (x.name || x.email).localeCompare(y.name || y.email));
-  const what = { sos: "SOS", modules: "class module", worksheets: "worksheet" }[coll];
+  const what = { sos: "SOS", modules: "class module", worksheets: "worksheet", breakdowns: "breakdown" }[coll];
   modal(`<h3>Give this ${what} to another user</h3>
     <p class="muted"><b>${esc([b.cls, b.subject, b.title, b.month].filter(Boolean).join(" · "))}</b><br>Now with: <b>${esc(b.teacherName || b.ownerEmail || "—")}</b></p>
     <label>Give to</label><div id="asTo"></div>
@@ -126,12 +127,15 @@ let _M = null;
 const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
 let _W = null;
 const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
+let _B = null;
+const B = () => _B || (_B = initBreakdowns({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
 
 // Sections and their New / Saved tabs
 const SECTIONS = {
   sos: { views: ["home", "list", "editor"], tabs: [["home", "＋ New SOS"], ["list", "Saved SOS"]] },
   mod: { views: ["modules", "mlist", "meditor"], tabs: [["modules", "＋ New Module"], ["mlist", "Saved Modules"]] },
   ws: { views: ["wnew", "wlist", "weditor"], tabs: [["wnew", "＋ New Worksheet"], ["wlist", "Saved Worksheets"]] },
+  bd: { views: ["bnew", "blist"], tabs: [["bnew", "＋ New Breakdown"], ["blist", "Saved Breakdowns"]] },
   settings: { views: ["settings"], tabs: [] }
 };
 const sectionOf = v => Object.keys(SECTIONS).find(k => SECTIONS[k].views.includes(v)) || "sos";
@@ -240,6 +244,7 @@ function startApp() {
     else if (st.view === "mlist") M().renderList();
     else if (st.view === "wnew") W().renderNew();
     else if (st.view === "wlist") W().renderList();
+    else if (st.view === "blist") B().renderList();
   });
 }
 function cleanupWatchers() {
@@ -252,6 +257,7 @@ $("#logoutBtn").onclick = async () => {
   if (Object.keys(st.dirty).length) await flushSave();
   await M().flush();
   await W().flush();
+  if (_B) await _B.flush();
   await S.signOut();
 };
 $("#subnav").addEventListener("click", async e => {
@@ -263,10 +269,11 @@ $("#nav").addEventListener("click", async e => {
   if (Object.keys(st.dirty).length) await flushSave();
   await M().flush();
   await W().flush();
+  if (_B) await _B.flush();
   go(b.dataset.view);
 });
 window.addEventListener("beforeunload", e => {
-  if (Object.keys(st.dirty).length || st.saving || (_M && _M.hasUnsaved()) || (_W && _W.hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
+  if (Object.keys(st.dirty).length || st.saving || (_M && _M.hasUnsaved()) || (_W && _W.hasUnsaved()) || (_B && _B.hasUnsaved())) { e.preventDefault(); e.returnValue = ""; }
 });
 
 function go(view) {
@@ -278,6 +285,7 @@ function go(view) {
   if (view !== "settings" && st.unsubRoles) { st.unsubRoles(); st.unsubRoles = null; }
   if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.cleanup();
   if (_W && view !== st.view && ["wnew", "wlist", "weditor"].includes(st.view)) _W.cleanup();
+  if (_B && ["bnew", "blist"].includes(st.view)) { _B.flush(); _B.cleanup(); }
   st.view = view;
   const sec = sectionOf(view);
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.sec === sec));
@@ -287,7 +295,7 @@ function go(view) {
   if (!inEditor) history.replaceState(null, "", "#" + view);
   document.body.dataset.view = view;
   window.scrollTo(0, 0);
-  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList(), wnew: () => W().renderNew(), wlist: () => W().renderList() })[view]?.();
+  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList(), wnew: () => W().renderNew(), wlist: () => W().renderList(), bnew: () => { const o = st.bdOpen; st.bdOpen = null; B().renderNew(o); }, blist: () => B().renderList() })[view]?.();
 }
 
 // ------------------------------------------------------------------ login
@@ -1112,7 +1120,7 @@ function renderSettings() {
           </form>
           ${canAssign() ? `<hr class="sep">
           <h3>Move work to another user</h3>
-          <p class="muted">Gives all SOS, modules and worksheets of one person to another user, for example after a user was removed and made again with a new username. It then shows in their Saved lists.</p>
+          <p class="muted">Gives all SOS, modules, worksheets and breakdowns of one person to another user, for example after a user was removed and made again with a new username. It then shows in their Saved lists.</p>
           <div class="stack" id="mvBox">
             <label>From (whose work)</label><div id="mvFrom"><div class="loading">Loading…</div></div>
             <label>To (user)</label><div id="mvTo"></div>
@@ -1120,6 +1128,7 @@ function renderSettings() {
               <label class="tgl"><input type="checkbox" id="mvSos" checked> SOS</label>
               <label class="tgl"><input type="checkbox" id="mvMod" checked> Modules</label>
               <label class="tgl"><input type="checkbox" id="mvWs" checked> Worksheets</label>
+              <label class="tgl"><input type="checkbox" id="mvBd" checked> Breakdowns</label>
             </div>
             <div><button class="btn dark" id="mvGo">⇄ Move work</button></div>
             <p class="hint">To give just one form, use ⇄ Assign on it in the Saved list.</p>
@@ -1242,7 +1251,7 @@ function renderSettings() {
       const known = new Map(roles.map(r => [r.email, r]));
       const fromItems = owners.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(o => {
         const r = known.get(o.email);
-        return { value: o.email, label: r?.name || o.name || "—", sub: `${r ? S.usernameOf(r) : S.toUsername(o.email) + " (removed user)"} · ${o.sos} SOS, ${o.modules} modules, ${o.worksheets} worksheets` };
+        return { value: o.email, label: r?.name || o.name || "—", sub: `${r ? S.usernameOf(r) : S.toUsername(o.email) + " (removed user)"} · ${o.sos} SOS, ${o.modules} modules, ${o.worksheets} worksheets, ${o.breakdowns} breakdowns` };
       });
       if (!pkFrom) pkFrom = picker($("#mvFrom"), fromItems, { placeholder: "Search whose work…" }); else pkFrom.setItems(fromItems);
     }
@@ -1251,12 +1260,12 @@ function renderSettings() {
       loadOwners();
       $("#mvGo").onclick = async () => {
         const from = pkFrom?.value, to = roles.find(r => r.email === pkTo?.value);
-        const colls = [["#mvSos", "sos"], ["#mvMod", "modules"], ["#mvWs", "worksheets"]].filter(([q]) => $(q).checked).map(x => x[1]);
+        const colls = [["#mvSos", "sos"], ["#mvMod", "modules"], ["#mvWs", "worksheets"], ["#mvBd", "breakdowns"]].filter(([q]) => $(q).checked).map(x => x[1]);
         if (!from || !to) return toast("Choose both From and To", "err");
         if (from === to.email) return toast("From and To are the same user", "err");
         if (!colls.length) return toast("Tick SOS, Modules or Worksheets", "err");
         const o = owners.find(x => x.email === from);
-        if (!(await confirmBox("Move work?", `All ${colls.map(c => ({ sos: "SOS", modules: "modules", worksheets: "worksheets" }[c])).join(", ")} of <b>${esc(o?.name || from)}</b> will be given to <b>${esc(to.name || S.usernameOf(to))}</b>.`, "Move"))) return;
+        if (!(await confirmBox("Move work?", `All ${colls.map(c => ({ sos: "SOS", modules: "modules", worksheets: "worksheets", breakdowns: "breakdowns" }[c])).join(", ")} of <b>${esc(o?.name || from)}</b> will be given to <b>${esc(to.name || S.usernameOf(to))}</b>.`, "Move"))) return;
         const btn = $("#mvGo"); btn.disabled = true;
         try { const n = await S.transferWork(from, to, colls); toast(`${n} item${n === 1 ? "" : "s"} moved to ${to.name || S.usernameOf(to)} ✓`, "ok"); await loadOwners(); }
         catch (err) { toast(err.message, "err"); }
@@ -1268,7 +1277,7 @@ function renderSettings() {
   // Super Admin only: who deleted what, and when
   function drawLog() {
     const lf = JSON.parse(sessionStorage.getItem("log_f") || "{}");
-    const KIND = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet", lesson: "Lesson", question: "Question", user: "User", setting: "Setting" };
+    const KIND = { sos: "SOS", modules: "Class Module", worksheets: "Worksheet", breakdowns: "Breakdown", lesson: "Lesson", question: "Question", user: "User", setting: "Setting" };
     body.innerHTML = `
       <div class="card stack">
         <div class="row between wrap gap">
@@ -1311,7 +1320,7 @@ function renderSettings() {
           <td><span class="tag">${esc(KIND[l.kind] || l.kind)}</span></td>
           <td>${esc(l.summary || "")}</td>
           <td>${esc(l.ownerName || "")}</td>
-          <td class="nowrap">${["sos", "modules", "worksheets", "lesson", "question", "user"].includes(l.kind) && l.data ? `<button class="btn sm ghost" data-restore title="Put it back">↺ Restore</button>` : ""}<button class="icon danger-t" data-rmlog title="Remove from log">🗑</button></td>
+          <td class="nowrap">${["sos", "modules", "worksheets", "breakdowns", "lesson", "question", "user"].includes(l.kind) && l.data ? `<button class="btn sm ghost" data-restore title="Put it back">↺ Restore</button>` : ""}<button class="icon danger-t" data-rmlog title="Remove from log">🗑</button></td>
         </tr>`).join("") : `<tr><td colspan="6" class="muted">Nothing has been deleted${lf.kind || lf.by || lf.q || lf.from || lf.to ? " matching these filters" : " yet"}.</td></tr>`;
     };
     $$("[data-lf]", body).forEach(el => el.addEventListener(el.tagName === "INPUT" && el.type === "search" ? "input" : "change", () => {
