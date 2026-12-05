@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.16.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.17.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -49,11 +49,11 @@ export async function init() {
           currentUser = { uid: u.uid, email: u.email || "", role: cached.role, name: cached.name || "", perms: cached.perms || {} };
           authCb(currentUser);
         }
-        let role = null, name = "", perms = {}, failed = false;
+        let role = null, name = "", perms = {}, failed = false, rd = null;
         if (u.email) {
           try {
             const r = await fs.getDoc(fs.doc(db, "roles", u.email.toLowerCase()));
-            if (r.exists()) { role = r.data().role || null; name = r.data().name || ""; perms = r.data().perms || {}; }
+            if (r.exists()) { rd = r.data(); role = rd.role || null; name = rd.name || ""; perms = rd.perms || {}; }
           } catch (e) { console.warn(e); failed = true; }
           if ((u.email || "").toLowerCase() === SUPER_EMAIL) role = "superadmin";
         }
@@ -66,6 +66,7 @@ export async function init() {
           return authCb(null, "no-role");
         }
         localStorage.setItem(key, JSON.stringify({ role, name, perms }));
+        if (rd && (rd.uid !== u.uid || rd.pendingClaim)) claimMyWork(u).catch(e => console.warn("claim", e));
         if (cached && cached.role === role && (cached.name || "") === name && JSON.stringify(cached.perms || {}) === JSON.stringify(perms)) return;  // nothing changed
         currentUser = { uid: u.uid, email: u.email || "", role, name, perms };
         authCb(currentUser);
@@ -85,6 +86,22 @@ export async function init() {
 }
 export const getMode = () => mode;
 export const getUser = () => currentUser;
+
+// On sign-in: work that was assigned to this login (by the Super Admin) becomes
+// fully theirs, and the login's id is remembered for future assignments.
+async function claimMyWork(u) {
+  const { F, db } = fb, email = u.email.toLowerCase();
+  for (const c of ["sos", "modules", "worksheets"]) {
+    const snap = await F.getDocs(F.query(F.collection(db, c), F.where("ownerEmail", "==", email)));
+    const todo = snap.docs.filter(d => d.data().createdBy !== u.uid);
+    for (let i = 0; i < todo.length; i += 400) {
+      const b = F.writeBatch(db);
+      todo.slice(i, i + 400).forEach(d => b.update(d.ref, { createdBy: u.uid }));
+      await b.commit();
+    }
+  }
+  await F.updateDoc(F.doc(db, "roles", email), { uid: u.uid, pendingClaim: false });
+}
 
 // Permission check used everywhere in the app (the database rules check the same)
 export function can(u, perm) {
@@ -109,18 +126,26 @@ export function toUsername(email) {
 // After an admin resets a password the user gets a new login email
 // (e.g. sana.r1ab2c@trs-sos.app). logins/{username} points to it, so the
 // teacher keeps typing the same username.
-export async function loginEmailFor(user) {
-  const u = String(user || "").trim().toLowerCase();
-  if (!u || u.includes("@")) return toEmail(u);
+// logins/{username}: {email} points a username to its login; {disabled:true}
+// means the username was renamed and no longer signs in.
+async function loginLookup(u) {
   if (mode === "firebase") {
     try {
       const { F, db } = fb;
       const snap = await F.getDoc(F.doc(db, "logins", u));
-      if (snap.exists() && snap.data().email) return snap.data().email;
+      if (snap.exists()) return snap.data().disabled ? { disabled: true } : snap.data().email ? { email: snap.data().email } : {};
     } catch (e) { console.warn(e); }
-    return toEmail(u);
+    return {};
   }
-  return (ldb().logins || {})[u] || toEmail(u);
+  const v = (ldb().logins || {})[u];
+  return v === "disabled" ? { disabled: true } : v ? { email: v } : {};
+}
+export async function loginEmailFor(user) {
+  const u = String(user || "").trim().toLowerCase();
+  if (!u || u.includes("@")) return toEmail(u);
+  const l = await loginLookup(u);
+  if (l.disabled) return `${u}.renamed@${USERNAME_DOMAIN}`;   // old username after a rename: can't sign in
+  return l.email || toEmail(u);
 }
 export const usernameOf = r => r.username || toUsername(r.email || "");
 
@@ -449,6 +474,7 @@ export function watchRoles(cb) {
 }
 export async function setRole(user, role, name, perms) {
   const username = user.includes("@") ? toUsername(user) : String(user).trim().toLowerCase();
+  if (!user.includes("@") && (await loginLookup(username)).disabled) throw new Error(`The username "${username}" was used before and was changed. Please choose another username.`);
   const email = await loginEmailFor(user);
   const data = { role, name: name || "", username };
   if (role === "admin") data.perms = perms || {};
@@ -481,7 +507,7 @@ export async function resetUserPassword(r, newPassword) {
     const { F, db } = fb;
     const uid = await createStaffAccount(newEmail, newPassword);
     // 1) new login works (role + username → new email)
-    await F.setDoc(F.doc(db, "roles", newEmail), { role: r.role, name: r.name || "", username, ...(r.role === "admin" ? { perms: r.perms || {} } : {}) });
+    await F.setDoc(F.doc(db, "roles", newEmail), { role: r.role, name: r.name || "", username, uid, ...(r.role === "admin" ? { perms: r.perms || {} } : {}) });
     await F.setDoc(F.doc(db, "logins", username), { email: newEmail });
     // 2) move all of the user's work to the new login
     let moved = 0;
@@ -509,6 +535,76 @@ export async function resetUserPassword(r, newPassword) {
   delete d.roles[oldEmail];
   lsave(d);
   return { moved };
+}
+
+// Change a user's username (their password and work stay the same)
+export async function renameUser(r, newUsername) {
+  const nu = String(newUsername || "").trim().toLowerCase(), old = usernameOf(r);
+  if (!/^[a-z0-9._-]{3,}$/.test(nu)) throw new Error("Username must be at least 3 characters: a-z, 0-9, . _ -");
+  if (nu === old) return;
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const taken = await F.getDocs(F.query(F.collection(db, "roles"), F.where("username", "==", nu)));
+    const same = await F.getDoc(F.doc(db, "roles", toEmail(nu)));
+    if (taken.docs.some(d => d.id !== r.email) || (same.exists() && same.id !== r.email && usernameOf({ email: same.id, ...same.data() }) === nu))
+      throw new Error(`The username "${nu}" is already in use.`);
+    await F.setDoc(F.doc(db, "logins", nu), { email: r.email });
+    await F.updateDoc(F.doc(db, "roles", r.email), { username: nu });
+    if (toEmail(old) === r.email || (await loginLookup(old)).email === r.email) await F.setDoc(F.doc(db, "logins", old), { disabled: true });
+    return;
+  }
+  const d = ldb(); d.logins = d.logins || {};
+  if (Object.entries(d.roles).some(([e, v]) => e !== r.email && usernameOf({ email: e, ...v }) === nu)) throw new Error(`The username "${nu}" is already in use.`);
+  d.logins[nu] = r.email; d.roles[r.email].username = nu; d.logins[old] = "disabled"; lsave(d);
+}
+
+// Give SOS / modules / worksheets to another user (shows in their Saved lists)
+function ownerFields(to) {
+  const uid = mode === "firebase" ? (to.uid || "") : "local-" + to.email;
+  return { ownerEmail: to.email, teacherName: to.name || "", createdBy: uid };
+}
+async function markPending(to) {
+  if (mode !== "firebase" || to.uid) return;
+  const { F, db } = fb; await F.updateDoc(F.doc(db, "roles", to.email), { pendingClaim: true });
+}
+export async function assignDoc(coll, id, to) {
+  coll = coll0(coll);
+  await updateBatch(id, ownerFields(to), coll);
+  await markPending(to);
+}
+// Everything owned by one login (even a removed user) → another user
+export async function transferWork(fromEmail, to, colls = ["sos", "modules", "worksheets"]) {
+  const f = ownerFields(to); let moved = 0;
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    for (const c of colls) {
+      const snap = await F.getDocs(F.query(F.collection(db, c), F.where("ownerEmail", "==", fromEmail)));
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const b = F.writeBatch(db);
+        snap.docs.slice(i, i + 400).forEach(d => b.update(d.ref, { ...f, updatedAt: F.serverTimestamp() }));
+        await b.commit();
+      }
+      moved += snap.size;
+    }
+    if (moved) await markPending(to);
+    return moved;
+  }
+  const d = ldb();
+  for (const c of colls) for (const doc of Object.values(d[c] || {})) if (doc.ownerEmail === fromEmail) { Object.assign(doc, f); moved++; }
+  lsave(d); return moved;
+}
+// Everyone who owns work (including removed users), for the transfer list
+export async function workOwners() {
+  const map = new Map();
+  const add = (c, x) => {
+    const e = x.ownerEmail || "(unknown)"; const o = map.get(e) || { email: e, names: {}, sos: 0, modules: 0, worksheets: 0 };
+    o[c]++; if (x.teacherName) o.names[x.teacherName] = (o.names[x.teacherName] || 0) + 1; map.set(e, o);
+  };
+  for (const c of ["sos", "modules", "worksheets"]) {
+    if (mode === "firebase") { const { F, db } = fb; (await F.getDocs(F.collection(db, c))).docs.forEach(d => add(c, d.data())); }
+    else Object.values(ldb()[c] || {}).forEach(x => add(c, x));
+  }
+  return [...map.values()].map(o => ({ ...o, name: Object.entries(o.names).sort((a, b) => b[1] - a[1])[0]?.[0] || "" }));
 }
 
 // Any signed-in user: change their own password

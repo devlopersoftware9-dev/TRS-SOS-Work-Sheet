@@ -21,6 +21,12 @@ service cloud.firestore {
     function ownerMoveOnly() {
       return perm('users') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy', 'ownerEmail']);
     }
+    // Work given to me by the Super Admin: I may take it over (set createdBy to me)
+    function myByEmail() { return isMember() && resource.data.get('ownerEmail', '') == myEmail(); }
+    function claimOnly() {
+      return myByEmail() && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy']);
+    }
     function loggedDelete(coll, id) {
       return getAfter(/databases/$(database)/documents/logs/$(coll + '__' + id + '__' + string(resource.data.createdAt.toMillis()))).data.by == request.auth.uid;
     }
@@ -40,6 +46,11 @@ service cloud.firestore {
     // An Admin with "users" manages Teachers and Coordinators only.
     match /roles/{email} {
       allow get: if request.auth != null && myEmail() == email;
+      // a user records their own login id; the app uses it to give them work
+      allow update: if request.auth != null && myEmail() == email
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'pendingClaim'])
+        && request.resource.data.get('uid', '') == request.auth.uid;
+      allow update: if editsAll() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingClaim']);
       allow read: if isSuper() || perm('users');
       allow write: if isSuper();
       allow create: if perm('users') && request.resource.data.role in ['teacher', 'coordinator'];
@@ -67,14 +78,14 @@ service cloud.firestore {
 
       // resource == null lets a teacher check whether an SOS already exists
       allow get: if readsAll() || (isMember() && (resource == null || isOwner()));
-      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
         || (isMember()
             && request.resource.data.status == 'draft'
             && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if editsAll() || ownerMoveOnly()
+      allow update: if editsAll() || ownerMoveOnly() || claimOnly()
         || (isMember()
             && isOwner()
             && request.resource.data.status in ['draft', 'submitted', 'locked']
@@ -89,14 +100,14 @@ service cloud.firestore {
       function isModOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
       allow get: if readsAll() || (isMember() && (resource == null || isModOwner()));
-      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
         || (isMember()
             && request.resource.data.status == 'draft'
             && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if editsAll() || ownerMoveOnly()
+      allow update: if editsAll() || ownerMoveOnly() || claimOnly()
         || (isMember()
             && isModOwner()
             && request.resource.data.status in ['draft', 'submitted']
@@ -123,14 +134,14 @@ service cloud.firestore {
       function isWsOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
       allow get: if readsAll() || (isMember() && (resource == null || isWsOwner()));
-      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid);
+      allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
         || (isMember()
             && request.resource.data.status == 'draft'
             && request.resource.data.createdBy == request.auth.uid);
 
-      allow update: if editsAll() || ownerMoveOnly()
+      allow update: if editsAll() || ownerMoveOnly() || claimOnly()
         || (isMember()
             && isWsOwner()
             && request.resource.data.status in ['draft', 'submitted']

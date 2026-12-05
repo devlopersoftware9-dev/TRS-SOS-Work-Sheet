@@ -1,11 +1,11 @@
-import * as S from "./store.js?v=1.16.0";
-import { APP_VERSION } from "./version.js?v=1.16.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.16.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.16.0";
-import { initModules } from "./module.js?v=1.16.0";
-import { initWorksheets } from "./ws.js?v=1.16.0";
-import { initVoice } from "./voice.js?v=1.16.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.16.0";
+import * as S from "./store.js?v=1.17.0";
+import { APP_VERSION } from "./version.js?v=1.17.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.17.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.17.0";
+import { initModules } from "./module.js?v=1.17.0";
+import { initWorksheets } from "./ws.js?v=1.17.0";
+import { initVoice } from "./voice.js?v=1.17.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.17.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -34,6 +34,7 @@ const isSuper = () => S.isSuper(st.user);
 const isStaff = () => S.seesAll(st.user);            // sees everyone's work
 const isAdmin = () => can("editAll");                // may edit anyone's work
 const canDelete = () => can("deleteWork");
+const canAssign = () => isSuper() || (can("editAll") && can("users"));   // give work to another user
 const SET_TABS = [["general", "General", "formSettings"], ["lists", "Class / Subject / Month", "lists"], ["columns", "Form Columns", "formSettings"], ["sigs", "Signatures", "formSettings"], ["module", "Class Module", "formSettings"], ["worksheet", "Worksheet", "formSettings"], ["users", "Users", "users"], ["backup", "Backup", "backup"], ["log", "Delete Log", "super"]];
 const myTabs = () => SET_TABS.filter(t => t[2] === "super" ? isSuper() : can(t[2]));
 const ROLE_LABEL = { superadmin: "Super Admin", admin: "Admin", coordinator: "Coordinator", teacher: "Teacher" };
@@ -71,11 +72,34 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
   });
 }
 
+// Super Admin: give one SOS / module / worksheet to another user
+function oneShotRoles() {
+  return new Promise(res => { let done = false; const un = S.watchRoles(l => { if (done) return; done = true; setTimeout(() => un && un(), 0); res(l); }); });
+}
+const userOption = r => `<option value="${esc(r.email)}">${esc(r.name || S.usernameOf(r))} (${esc(S.usernameOf(r))})</option>`;
+async function assignFlow(coll, id, b) {
+  const users = (await oneShotRoles()).filter(r => r.email !== b.ownerEmail).sort((x, y) => (x.name || x.email).localeCompare(y.name || y.email));
+  const what = { sos: "SOS", modules: "class module", worksheets: "worksheet" }[coll];
+  modal(`<h3>Give this ${what} to another user</h3>
+    <p class="muted"><b>${esc([b.cls, b.subject, b.title, b.month].filter(Boolean).join(" · "))}</b><br>Now with: <b>${esc(b.teacherName || b.ownerEmail || "—")}</b></p>
+    <label>Give to<select id="asTo"><option value="">Choose a user…</option>${users.map(userOption).join("")}</select></label>
+    <p class="hint">It will appear in their Saved list (they may need to open the app again).</p>
+    <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Give</button></div>`, c => {
+    c.querySelector("[data-x]").onclick = closeModal;
+    c.querySelector("[data-ok]").onclick = async () => {
+      const to = users.find(r => r.email === c.querySelector("#asTo").value);
+      if (!to) return toast("Choose a user", "err");
+      try { await S.assignDoc(coll, id, to); closeModal(); toast(`Given to ${to.name || S.usernameOf(to)} ✓`, "ok"); }
+      catch (err) { toast(err.message, "err"); }
+    };
+  });
+}
+
 // ------------------------------------------------------------------ class modules
 let _M = null;
-const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible }));
+const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
 let _W = null;
-const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, statusBadge, visible }));
+const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
 
 // Sections and their New / Saved tabs
 const SECTIONS = {
@@ -698,6 +722,7 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
+          ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
           ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
         </div>
       </div>`;
@@ -721,6 +746,7 @@ function renderList() {
     const id = item.dataset.id;
     const b = all.find(x => x.id === id);
     if (e.target.closest("[data-print]")) return openPreview(b, id);
+    if (e.target.closest("[data-assign]")) return assignFlow("sos", id, b);
     if (e.target.closest("[data-del]")) {
       if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be permanently deleted. This cannot be undone.`, "Delete", true)) {
         await S.deleteBatch(id); toast("Deleted", "ok");
@@ -1058,11 +1084,25 @@ function renderSettings() {
             <p class="hint">To change only the role, name or permissions of an existing user, leave the password blank. To change a password, use 🔑 in the users list.</p>` : ""}
             <div class="row gap"><button class="btn primary" id="ufSave">Save User</button><button type="button" class="btn ghost" id="ufCancel" hidden>Cancel</button></div>
           </form>
+          ${canAssign() ? `<hr class="sep">
+          <h3>Move work to another user</h3>
+          <p class="muted">Gives all SOS, modules and worksheets of one person to another user, for example after a user was removed and made again with a new username. It then shows in their Saved lists.</p>
+          <div class="stack" id="mvBox">
+            <label>From (whose work)<select id="mvFrom"><option value="">Loading…</option></select></label>
+            <label>To (user)<select id="mvTo"><option value="">Choose a user…</option></select></label>
+            <div class="row gap wrap">
+              <label class="tgl"><input type="checkbox" id="mvSos" checked> SOS</label>
+              <label class="tgl"><input type="checkbox" id="mvMod" checked> Modules</label>
+              <label class="tgl"><input type="checkbox" id="mvWs" checked> Worksheets</label>
+            </div>
+            <div><button class="btn dark" id="mvGo">⇄ Move work</button></div>
+            <p class="hint">To give just one form, use ⇄ Assign on it in the Saved list.</p>
+          </div>` : ""}
         </div>
         <div class="card">
           <h3>Users</h3>
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
-          <p class="hint">✎ changes an Admin's permissions. 🔑 sets a new password (their work stays with them). ✕ removes access immediately.</p>
+          <p class="hint">✎ edits name, username, role and permissions. 🔑 sets a new password (their work stays with them). ✕ removes access immediately.</p>
           <table class="perm">
             <tr><th>Permission</th><th>Teacher</th><th>Coord.</th><th>Admin</th><th>Super</th></tr>
             <tr><td>Create, edit and print own work</td><td>✓</td><td>—</td><td>✓</td><td>✓</td></tr>
@@ -1079,21 +1119,26 @@ function renderSettings() {
     const form = $("#roleForm"), roleSel = $("#ufRole"), permBox = $("#ufPerms");
     const syncPerms = () => { if (permBox) permBox.hidden = roleSel.value !== "admin"; };
     roleSel.onchange = syncPerms;
+    let editing = null;   // the user being edited
+    let roles = [], owners = null;
     const resetForm = () => {
-      form.reset(); form.email.readOnly = false; $("#ufTitle").textContent = "Add user"; $("#ufCancel").hidden = true; syncPerms();
+      editing = null; form.reset(); $("#ufTitle").textContent = "Add user"; $("#ufCancel").hidden = true; syncPerms();
     };
     $("#ufCancel").onclick = resetForm;
     const editUser = r => {
-      form.name.value = r.name || ""; form.email.value = S.usernameOf(r); form.email.readOnly = true;
+      editing = r;
+      form.name.value = r.name || ""; form.email.value = S.usernameOf(r);
       roleSel.value = r.role;
       PERMISSIONS.forEach(([k]) => { const c = form["p_" + k]; if (c) c.checked = !!r.perms?.[k]; });
       $("#ufTitle").textContent = "Edit " + (r.name || S.usernameOf(r)); $("#ufCancel").hidden = false; syncPerms();
+      if (form.password) form.password.placeholder = "Leave blank (use 🔑 to change the password)";
       form.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     if (st.unsubRoles) st.unsubRoles();
     st.unsubRoles = S.watchRoles(list => {
       const el = $("#roleList"); if (!el) return;
       list.forEach(r => { if (r.email === SUPER_EMAIL) r.role = "superadmin"; });
+      roles = list; fillMove();
       const ord = { superadmin: -1, admin: 0, coordinator: 1, teacher: 2 };
       list.sort((a, b) => ((ord[a.role] ?? 3) - (ord[b.role] ?? 3)) || (a.name || a.email).localeCompare(b.name || b.email));
       const me = (st.user.email || "").toLowerCase();
@@ -1103,7 +1148,7 @@ function renderSettings() {
         <div class="le-row"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}${permText(r) ? " · " + esc(permText(r)) : ""}</div></div>
         <span class="tag ${r.role}">${esc(ROLE_LABEL[r.role] || r.role)}</span>
         ${r.email === me ? `<button class="icon" data-mypw title="Change my password">🔑</button><span class="icon ph"></span><span class="icon ph"></span>`
-          : manageable(r) ? `${sup ? `<button class="icon" data-ed="${i}" title="Edit role / permissions">✎</button>` : `<span class="icon ph"></span>`}<button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`
+          : manageable(r) ? `<button class="icon" data-ed="${i}" title="Edit name, username, role">✎</button><button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`
           : `<span class="icon ph"></span><span class="icon ph"></span><span class="icon ph"></span>`}</div>`).join("")
         : `<p class="muted">No users yet.</p>`;
       $$("[data-mypw]", el).forEach(b => b.onclick = openAccount);
@@ -1126,6 +1171,15 @@ function renderSettings() {
       const perms = {};
       if (f.role === "admin") PERMISSIONS.forEach(([k]) => { perms[k] = !!form["p_" + k]?.checked; });
       const btn = $("#ufSave"); btn.disabled = true;
+      if (editing) {
+        try {
+          const nu = f.email.toLowerCase();
+          if (nu !== S.usernameOf(editing)) await S.renameUser(editing, nu);
+          await S.setRole(nu, f.role, f.name, perms);
+          toast(`Saved ✓  Username: ${nu}`, "ok"); resetForm();
+        } catch (err) { toast(err.message, "err"); }
+        btn.disabled = false; return;
+      }
       try {
         if (f.password) {
           try { await S.createStaffAccount(f.email, f.password); }
@@ -1133,13 +1187,47 @@ function renderSettings() {
             if (String(err.code).includes("email-already-in-use")) toast("This username already exists. Only the role and name were updated; the password is unchanged.", "");
             else throw err;
           }
-        } else if (fbMode && form.email.readOnly === false && !(await confirmBox("No password?", "A password is required for new users. Do you only want to update an existing user's role and name?", "Yes, update"))) { btn.disabled = false; return; }
+        } else if (fbMode && !(await confirmBox("No password?", "A password is required for new users. Do you only want to update an existing user's role and name?", "Yes, update"))) { btn.disabled = false; return; }
         await S.setRole(f.email, f.role, f.name, perms);
         resetForm(); toast(`User saved ✓  Username: ${S.toUsername(S.toEmail(f.email))}`, "ok");
       } catch (err) { toast(err.message, "err"); }
       btn.disabled = false;
     };
     syncPerms();
+
+    // ---- move work between users
+    function fillMove() {
+      const fromSel = $("#mvFrom"), toSel = $("#mvTo"); if (!fromSel) return;
+      const keepTo = toSel.value;
+      toSel.innerHTML = `<option value="">Choose a user…</option>` + roles.filter(r => r.role !== "superadmin").sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(userOption).join("");
+      toSel.value = keepTo;
+      if (!owners) return;
+      const keepFrom = fromSel.value;
+      const known = new Map(roles.map(r => [r.email, r]));
+      fromSel.innerHTML = `<option value="">Choose…</option>` + owners.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(o => {
+        const r = known.get(o.email);
+        const label = `${r?.name || o.name || "—"} (${r ? S.usernameOf(r) : S.toUsername(o.email) + ", removed"}) · ${o.sos} SOS, ${o.modules} modules, ${o.worksheets} worksheets`;
+        return `<option value="${esc(o.email)}">${esc(label)}</option>`;
+      }).join("");
+      fromSel.value = keepFrom;
+    }
+    const loadOwners = async () => { try { owners = await S.workOwners(); fillMove(); } catch (err) { const el = $("#mvFrom"); if (el) el.innerHTML = `<option value="">Couldn't load: ${esc(err.message)}</option>`; } };
+    if ($("#mvGo")) {
+      loadOwners();
+      $("#mvGo").onclick = async () => {
+        const from = $("#mvFrom").value, to = roles.find(r => r.email === $("#mvTo").value);
+        const colls = [["#mvSos", "sos"], ["#mvMod", "modules"], ["#mvWs", "worksheets"]].filter(([q]) => $(q).checked).map(x => x[1]);
+        if (!from || !to) return toast("Choose both From and To", "err");
+        if (from === to.email) return toast("From and To are the same user", "err");
+        if (!colls.length) return toast("Tick SOS, Modules or Worksheets", "err");
+        const o = owners.find(x => x.email === from);
+        if (!(await confirmBox("Move work?", `All ${colls.map(c => ({ sos: "SOS", modules: "modules", worksheets: "worksheets" }[c])).join(", ")} of <b>${esc(o?.name || from)}</b> will be given to <b>${esc(to.name || S.usernameOf(to))}</b>.`, "Move"))) return;
+        const btn = $("#mvGo"); btn.disabled = true;
+        try { const n = await S.transferWork(from, to, colls); toast(`${n} item${n === 1 ? "" : "s"} moved to ${to.name || S.usernameOf(to)} ✓`, "ok"); await loadOwners(); }
+        catch (err) { toast(err.message, "err"); }
+        btn.disabled = false;
+      };
+    }
   }
 
   // Super Admin only: who deleted what, and when
