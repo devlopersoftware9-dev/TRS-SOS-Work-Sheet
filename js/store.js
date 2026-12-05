@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.17.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.17.1";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -400,12 +400,29 @@ export function watchBatches(session, cb, ownerUid, coll) {
   coll = coll0(coll);
   if (mode === "firebase") {
     const { F, db } = fb;
-    const where = [];
-    if (session) where.push(F.where("session", "==", session));
-    if (ownerUid) where.push(F.where("createdBy", "==", ownerUid));
-    const q = where.length ? F.query(F.collection(db, coll), ...where) : F.collection(db, coll);
-    return F.onSnapshot(q, snap => cb(snap.docs.map(d => ({ id: d.id, ...d.data() }))),
-      err => { console.error(err); cb([], err); });
+    const myEmail = (currentUser?.email || "").toLowerCase();
+    let unsub = null, stopped = false;
+    const listen = useOr => {
+      const where = [];
+      if (session) where.push(F.where("session", "==", session));
+      if (ownerUid) {
+        // own work = made by me OR given to me (by the Super Admin)
+        where.push(useOr ? F.or(F.where("createdBy", "==", ownerUid), F.where("ownerEmail", "==", myEmail)) : F.where("createdBy", "==", ownerUid));
+      }
+      const q = !where.length ? F.collection(db, coll) : where.length === 1 ? F.query(F.collection(db, coll), where[0]) : F.query(F.collection(db, coll), F.and(...where));
+      unsub = F.onSnapshot(q, snap => {
+        // work given to me: take it over so I can open and edit it
+        if (ownerUid) snap.docs.filter(d => d.data().createdBy !== ownerUid && d.data().ownerEmail === myEmail)
+          .forEach(d => F.updateDoc(d.ref, { createdBy: ownerUid }).catch(e => console.warn("claim", e)));
+        cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      }, err => {
+        console.error(err);
+        if (useOr && !stopped) return listen(false);   // fall back to "made by me"
+        cb([], err);
+      });
+    };
+    listen(!!(ownerUid && myEmail));
+    return () => { stopped = true; unsub && unsub(); };
   }
   const fire = () => cb(Object.entries(lcoll(ldb(), coll)).map(([id, v]) => ({ id, ...v }))
     .filter(b => (!session || b.session === session) && (!ownerUid || b.createdBy === ownerUid)));

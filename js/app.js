@@ -1,11 +1,11 @@
-import * as S from "./store.js?v=1.17.0";
-import { APP_VERSION } from "./version.js?v=1.17.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.17.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.17.0";
-import { initModules } from "./module.js?v=1.17.0";
-import { initWorksheets } from "./ws.js?v=1.17.0";
-import { initVoice } from "./voice.js?v=1.17.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.17.0";
+import * as S from "./store.js?v=1.17.1";
+import { APP_VERSION } from "./version.js?v=1.17.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.17.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.17.1";
+import { initModules } from "./module.js?v=1.17.1";
+import { initWorksheets } from "./ws.js?v=1.17.1";
+import { initVoice } from "./voice.js?v=1.17.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.17.1";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -76,18 +76,44 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
 function oneShotRoles() {
   return new Promise(res => { let done = false; const un = S.watchRoles(l => { if (done) return; done = true; setTimeout(() => un && un(), 0); res(l); }); });
 }
-const userOption = r => `<option value="${esc(r.email)}">${esc(r.name || S.usernameOf(r))} (${esc(S.usernameOf(r))})</option>`;
+const ROLE_SHORT = { superadmin: "Super Admin", admin: "Admin", coordinator: "Coordinator", teacher: "Teacher" };
+const userItem = r => ({ value: r.email, label: r.name || S.usernameOf(r), sub: `${S.usernameOf(r)} · ${ROLE_SHORT[r.role] || r.role || ""}` });
+// Searchable list to pick one item: type to filter, tap to choose
+function picker(host, items, { placeholder = "Search name or username…", onChange } = {}) {
+  host.innerHTML = `<div class="upick"><input type="search" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false"><div class="upick-list" role="listbox"></div></div>`;
+  const inp = host.querySelector("input"), list = host.querySelector(".upick-list");
+  let sel = "";
+  const draw = () => {
+    const q = inp.value.trim().toLowerCase();
+    const shown = items.filter(it => !q || (it.label + " " + (it.sub || "")).toLowerCase().includes(q));
+    list.innerHTML = shown.length ? shown.slice(0, 200).map(it => `<button type="button" class="upick-it ${it.value === sel ? "on" : ""}" data-v="${esc(it.value)}"><b>${esc(it.label)}</b>${it.sub ? `<span>${esc(it.sub)}</span>` : ""}</button>`).join("")
+      : `<div class="muted upick-none">No match</div>`;
+  };
+  inp.addEventListener("input", draw);
+  list.addEventListener("click", e => {
+    const b = e.target.closest("[data-v]"); if (!b) return;
+    sel = b.dataset.v; draw(); onChange && onChange(sel);
+  });
+  draw();
+  return {
+    get value() { return sel; },
+    setItems(next) { items = next; if (!items.some(i => i.value === sel)) sel = ""; draw(); },
+    clear() { sel = ""; inp.value = ""; draw(); }
+  };
+}
 async function assignFlow(coll, id, b) {
   const users = (await oneShotRoles()).filter(r => r.email !== b.ownerEmail).sort((x, y) => (x.name || x.email).localeCompare(y.name || y.email));
   const what = { sos: "SOS", modules: "class module", worksheets: "worksheet" }[coll];
   modal(`<h3>Give this ${what} to another user</h3>
     <p class="muted"><b>${esc([b.cls, b.subject, b.title, b.month].filter(Boolean).join(" · "))}</b><br>Now with: <b>${esc(b.teacherName || b.ownerEmail || "—")}</b></p>
-    <label>Give to<select id="asTo"><option value="">Choose a user…</option>${users.map(userOption).join("")}</select></label>
-    <p class="hint">It will appear in their Saved list (they may need to open the app again).</p>
+    <label>Give to</label><div id="asTo"></div>
+    <p class="hint">It will appear in their Saved list right away.</p>
     <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Give</button></div>`, c => {
+    const pk = picker(c.querySelector("#asTo"), users.map(userItem));
+    setTimeout(() => c.querySelector("#asTo input").focus(), 50);
     c.querySelector("[data-x]").onclick = closeModal;
     c.querySelector("[data-ok]").onclick = async () => {
-      const to = users.find(r => r.email === c.querySelector("#asTo").value);
+      const to = users.find(r => r.email === pk.value);
       if (!to) return toast("Choose a user", "err");
       try { await S.assignDoc(coll, id, to); closeModal(); toast(`Given to ${to.name || S.usernameOf(to)} ✓`, "ok"); }
       catch (err) { toast(err.message, "err"); }
@@ -1088,8 +1114,8 @@ function renderSettings() {
           <h3>Move work to another user</h3>
           <p class="muted">Gives all SOS, modules and worksheets of one person to another user, for example after a user was removed and made again with a new username. It then shows in their Saved lists.</p>
           <div class="stack" id="mvBox">
-            <label>From (whose work)<select id="mvFrom"><option value="">Loading…</option></select></label>
-            <label>To (user)<select id="mvTo"><option value="">Choose a user…</option></select></label>
+            <label>From (whose work)</label><div id="mvFrom"><div class="loading">Loading…</div></div>
+            <label>To (user)</label><div id="mvTo"></div>
             <div class="row gap wrap">
               <label class="tgl"><input type="checkbox" id="mvSos" checked> SOS</label>
               <label class="tgl"><input type="checkbox" id="mvMod" checked> Modules</label>
@@ -1100,7 +1126,8 @@ function renderSettings() {
           </div>` : ""}
         </div>
         <div class="card">
-          <h3>Users</h3>
+          <div class="row between wrap gap"><h3>Users <span class="muted sm" id="roleCount"></span></h3></div>
+          <input type="search" id="roleSearch" placeholder="Search name, username or role…" autocomplete="off" class="role-search">
           <div id="roleList" class="le"><div class="loading">Loading…</div></div>
           <p class="hint">✎ edits name, username, role and permissions. 🔑 sets a new password (their work stays with them). ✕ removes access immediately.</p>
           <table class="perm">
@@ -1120,7 +1147,7 @@ function renderSettings() {
     const syncPerms = () => { if (permBox) permBox.hidden = roleSel.value !== "admin"; };
     roleSel.onchange = syncPerms;
     let editing = null;   // the user being edited
-    let roles = [], owners = null;
+    let roles = [], owners = null, pkFrom = null, pkTo = null;
     const resetForm = () => {
       editing = null; form.reset(); $("#ufTitle").textContent = "Add user"; $("#ufCancel").hidden = true; syncPerms();
     };
@@ -1135,6 +1162,15 @@ function renderSettings() {
       form.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     if (st.unsubRoles) st.unsubRoles();
+    const filterRoles = () => {
+      const q = ($("#roleSearch")?.value || "").trim().toLowerCase();
+      let n = 0;
+      $$("#roleList .le-row").forEach(row => { const ok = !q || row.dataset.q.includes(q); row.hidden = !ok; if (ok) n++; });
+      const none = $("#roleNone");
+      if (q && !n) { if (!none) $("#roleList").insertAdjacentHTML("beforeend", `<p class="muted" id="roleNone">No user matches "${esc(q)}".</p>`); }
+      else none?.remove();
+    };
+    $("#roleSearch").addEventListener("input", () => { $("#roleNone")?.remove(); filterRoles(); });
     st.unsubRoles = S.watchRoles(list => {
       const el = $("#roleList"); if (!el) return;
       list.forEach(r => { if (r.email === SUPER_EMAIL) r.role = "superadmin"; });
@@ -1145,12 +1181,14 @@ function renderSettings() {
       const manageable = r => r.role === "superadmin" ? false : r.role === "admin" ? sup : true;
       const permText = r => r.role === "admin" ? PERMISSIONS.filter(([k]) => r.perms?.[k]).map(([k]) => ({ viewAll: "view all", editAll: "edit all", deleteWork: "delete", lists: "lists", formSettings: "settings", users: "users", backup: "backup" }[k])).join(", ") || "no permissions yet" : "";
       el.innerHTML = list.length ? list.map((r, i) => `
-        <div class="le-row"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}${permText(r) ? " · " + esc(permText(r)) : ""}</div></div>
+        <div class="le-row" data-q="${esc([r.name, S.usernameOf(r), ROLE_LABEL[r.role] || r.role].join(" ").toLowerCase())}"><div class="grow"><b>${esc(r.name || S.usernameOf(r))}</b><div class="muted sm">${esc(S.usernameOf(r))}${permText(r) ? " · " + esc(permText(r)) : ""}</div></div>
         <span class="tag ${r.role}">${esc(ROLE_LABEL[r.role] || r.role)}</span>
         ${r.email === me ? `<button class="icon" data-mypw title="Change my password">🔑</button><span class="icon ph"></span><span class="icon ph"></span>`
           : manageable(r) ? `<button class="icon" data-ed="${i}" title="Edit name, username, role">✎</button><button class="icon" data-reset="${i}" title="Reset password">🔑</button><button class="icon danger-t" data-rm="${i}" title="Remove access">✕</button>`
           : `<span class="icon ph"></span><span class="icon ph"></span><span class="icon ph"></span>`}</div>`).join("")
         : `<p class="muted">No users yet.</p>`;
+      $("#roleCount").textContent = `(${list.length})`;
+      filterRoles();
       $$("[data-mypw]", el).forEach(b => b.onclick = openAccount);
       $$("[data-ed]", el).forEach(b => b.onclick = () => editUser(list[+b.dataset.ed]));
       $$("[data-reset]", el).forEach(b => b.onclick = () => resetPasswordFlow(list[+b.dataset.reset]));
@@ -1197,25 +1235,22 @@ function renderSettings() {
 
     // ---- move work between users
     function fillMove() {
-      const fromSel = $("#mvFrom"), toSel = $("#mvTo"); if (!fromSel) return;
-      const keepTo = toSel.value;
-      toSel.innerHTML = `<option value="">Choose a user…</option>` + roles.filter(r => r.role !== "superadmin").sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(userOption).join("");
-      toSel.value = keepTo;
+      if (!$("#mvTo")) return;
+      const toItems = roles.filter(r => r.role !== "superadmin").sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(userItem);
+      if (!pkTo) pkTo = picker($("#mvTo"), toItems); else pkTo.setItems(toItems);
       if (!owners) return;
-      const keepFrom = fromSel.value;
       const known = new Map(roles.map(r => [r.email, r]));
-      fromSel.innerHTML = `<option value="">Choose…</option>` + owners.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(o => {
+      const fromItems = owners.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)).map(o => {
         const r = known.get(o.email);
-        const label = `${r?.name || o.name || "—"} (${r ? S.usernameOf(r) : S.toUsername(o.email) + ", removed"}) · ${o.sos} SOS, ${o.modules} modules, ${o.worksheets} worksheets`;
-        return `<option value="${esc(o.email)}">${esc(label)}</option>`;
-      }).join("");
-      fromSel.value = keepFrom;
+        return { value: o.email, label: r?.name || o.name || "—", sub: `${r ? S.usernameOf(r) : S.toUsername(o.email) + " (removed user)"} · ${o.sos} SOS, ${o.modules} modules, ${o.worksheets} worksheets` };
+      });
+      if (!pkFrom) pkFrom = picker($("#mvFrom"), fromItems, { placeholder: "Search whose work…" }); else pkFrom.setItems(fromItems);
     }
-    const loadOwners = async () => { try { owners = await S.workOwners(); fillMove(); } catch (err) { const el = $("#mvFrom"); if (el) el.innerHTML = `<option value="">Couldn't load: ${esc(err.message)}</option>`; } };
+    const loadOwners = async () => { try { owners = await S.workOwners(); fillMove(); } catch (err) { const el = $("#mvFrom"); if (el) el.innerHTML = `<p class="muted">Couldn't load: ${esc(err.message)}</p>`; } };
     if ($("#mvGo")) {
       loadOwners();
       $("#mvGo").onclick = async () => {
-        const from = $("#mvFrom").value, to = roles.find(r => r.email === $("#mvTo").value);
+        const from = pkFrom?.value, to = roles.find(r => r.email === pkTo?.value);
         const colls = [["#mvSos", "sos"], ["#mvMod", "modules"], ["#mvWs", "worksheets"]].filter(([q]) => $(q).checked).map(x => x[1]);
         if (!from || !to) return toast("Choose both From and To", "err");
         if (from === to.email) return toast("From and To are the same user", "err");

@@ -584,3 +584,16 @@ table.log .nowrap { white-space: nowrap; }
 .card .filters { padding: 0; margin: 0; grid-template-columns: repeat(5, 1fr); }
 @media (max-width: 700px) { .card .filters { grid-template-columns: 1fr 1fr; } table.log { font-size: .8rem; } }
 hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
+/* searchable user picker */
+.upick { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
+.upick input { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; width: 100%; }
+.upick input:focus { outline: none; box-shadow: none; background: #f8f9fd; }
+.upick-list { max-height: 230px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.upick-it { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #f0f1f5; padding: .55rem .8rem; cursor: pointer; font: inherit; color: inherit; }
+.upick-it span { font-size: .8rem; color: var(--muted, #667); }
+.upick-it:hover { background: #f4f6fb; }
+.upick-it.on { background: #e8efff; box-shadow: inset 3px 0 0 var(--primary); }
+.upick-it.on b::after { content: "  ✓"; color: var(--primary); }
+.upick-none { padding: .7rem .8rem; }
+.role-search { width: 100%; margin: .5rem 0 .4rem; }
+#roleList { max-height: 560px; overflow-y: auto; }

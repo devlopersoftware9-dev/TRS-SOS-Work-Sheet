@@ -1,7 +1,7 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.17.0";
-import { sanitize } from "./richtext.js?v=1.17.0";
+import { zip } from "./xlsx.js?v=1.17.1";
+import { sanitize } from "./richtext.js?v=1.17.1";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips

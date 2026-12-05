@@ -77,7 +77,7 @@ service cloud.firestore {
       function isOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
       // resource == null lets a teacher check whether an SOS already exists
-      allow get: if readsAll() || (isMember() && (resource == null || isOwner()));
+      allow get: if readsAll() || (isMember() && (resource == null || isOwner())) || myByEmail();
       allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
@@ -99,7 +99,7 @@ service cloud.firestore {
     match /modules/{modId} {
       function isModOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
-      allow get: if readsAll() || (isMember() && (resource == null || isModOwner()));
+      allow get: if readsAll() || (isMember() && (resource == null || isModOwner())) || myByEmail();
       allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
@@ -133,7 +133,7 @@ service cloud.firestore {
     match /worksheets/{wsId} {
       function isWsOwner() { return resource.data.get('createdBy', '') == request.auth.uid; }
 
-      allow get: if readsAll() || (isMember() && (resource == null || isWsOwner()));
+      allow get: if readsAll() || (isMember() && (resource == null || isWsOwner())) || myByEmail();
       allow list: if readsAll() || (isMember() && resource.data.createdBy == request.auth.uid) || (isMember() && resource.data.ownerEmail == myEmail());
 
       allow create: if isSuper()
