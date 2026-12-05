@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.18.0";
-import { APP_VERSION } from "./version.js?v=1.18.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.18.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.18.0";
-import { initModules } from "./module.js?v=1.18.0";
-import { initWorksheets } from "./ws.js?v=1.18.0";
-import { initBreakdowns } from "./breakdown.js?v=1.18.0";
-import { initVoice } from "./voice.js?v=1.18.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.18.0";
+import * as S from "./store.js?v=1.19.0";
+import { APP_VERSION } from "./version.js?v=1.19.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.19.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.0";
+import { initModules } from "./module.js?v=1.19.0";
+import { initWorksheets } from "./ws.js?v=1.19.0";
+import { initBreakdowns } from "./breakdown.js?v=1.19.0";
+import { initVoice } from "./voice.js?v=1.19.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.19.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -135,7 +135,7 @@ const SECTIONS = {
   sos: { views: ["home", "list", "editor"], tabs: [["home", "＋ New SOS"], ["list", "Saved SOS"]] },
   mod: { views: ["modules", "mlist", "meditor"], tabs: [["modules", "＋ New Module"], ["mlist", "Saved Modules"]] },
   ws: { views: ["wnew", "wlist", "weditor"], tabs: [["wnew", "＋ New Worksheet"], ["wlist", "Saved Worksheets"]] },
-  bd: { views: ["bnew", "blist"], tabs: [["bnew", "＋ New Breakdown"], ["blist", "Saved Breakdowns"]] },
+  bd: { views: ["bnew", "blist", "breport"], tabs: [["bnew", "＋ New Breakdown"], ["blist", "Saved Breakdowns"], ["breport", "📅 Year Report"]] },
   settings: { views: ["settings"], tabs: [] }
 };
 const sectionOf = v => Object.keys(SECTIONS).find(k => SECTIONS[k].views.includes(v)) || "sos";
@@ -245,6 +245,7 @@ function startApp() {
     else if (st.view === "wnew") W().renderNew();
     else if (st.view === "wlist") W().renderList();
     else if (st.view === "blist") B().renderList();
+    else if (st.view === "breport") B().renderReport();
   });
 }
 function cleanupWatchers() {
@@ -285,7 +286,7 @@ function go(view) {
   if (view !== "settings" && st.unsubRoles) { st.unsubRoles(); st.unsubRoles = null; }
   if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.cleanup();
   if (_W && view !== st.view && ["wnew", "wlist", "weditor"].includes(st.view)) _W.cleanup();
-  if (_B && ["bnew", "blist"].includes(st.view)) { _B.flush(); _B.cleanup(); }
+  if (_B && ["bnew", "blist", "breport"].includes(st.view)) { _B.flush(); _B.cleanup(); }
   st.view = view;
   const sec = sectionOf(view);
   $$(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.sec === sec));
@@ -295,7 +296,7 @@ function go(view) {
   if (!inEditor) history.replaceState(null, "", "#" + view);
   document.body.dataset.view = view;
   window.scrollTo(0, 0);
-  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList(), wnew: () => W().renderNew(), wlist: () => W().renderList(), bnew: () => { const o = st.bdOpen; st.bdOpen = null; B().renderNew(o); }, blist: () => B().renderList() })[view]?.();
+  ({ home: renderHome, list: renderList, settings: renderSettings, modules: () => M().renderNew(), mlist: () => M().renderList(), wnew: () => W().renderNew(), wlist: () => W().renderList(), bnew: () => { const o = st.bdOpen; st.bdOpen = null; B().renderNew(o); }, blist: () => B().renderList(), breport: () => B().renderReport() })[view]?.();
 }
 
 // ------------------------------------------------------------------ login

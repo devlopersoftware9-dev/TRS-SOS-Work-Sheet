@@ -1,7 +1,8 @@
 // Breakdown: for each class, subject and month the teacher writes the Book
 // part (what is covered from the book) and the Project, then submits.
-import * as S from "./store.js?v=1.18.0";
-import { printedOn } from "./print.js?v=1.18.0";
+import * as S from "./store.js?v=1.19.0";
+import { printedOn } from "./print.js?v=1.19.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.0";
 
 const COLL = "breakdowns";
 
@@ -181,7 +182,7 @@ export function initBreakdowns(ctx) {
           <div class="bi-actions">
             <button class="btn sm primary" data-open>Open</button>
             <button class="btn sm ghost" data-print>Print</button>
-            <button class="btn sm ghost" data-year title="All months of this class and subject on one page">Year Print</button>
+            <button class="btn sm ghost" data-year title="All months of this class and subject">📅 Year Report</button>
             ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
             ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
           </div></div>`).join("") + `</div>`;
@@ -203,9 +204,8 @@ export function initBreakdowns(ctx) {
       const id = item.dataset.id, b = all.find(x => x.id === id); if (!b) return;
       if (e.target.closest("[data-print]")) return printBreakdown(b);
       if (e.target.closest("[data-year]")) {
-        const same = all.filter(x => x.cls === b.cls && x.subject === b.subject && (isStaff() ? (x.ownerEmail || "") === (b.ownerEmail || "") : true))
-          .sort((x, y) => mo.indexOf(x.month) - mo.indexOf(y.month));
-        return printYear(b, same);
+        st.bdReport = { session: b.session, cls: b.cls, subject: b.subject, owner: b.ownerEmail || "" };
+        return go("breport");
       }
       if (e.target.closest("[data-assign]")) return assignFlow(COLL, id, b);
       if (e.target.closest("[data-del]")) {
@@ -239,27 +239,138 @@ export function initBreakdowns(ctx) {
       ${sigs()}
       <div class="b-stamp">Printed on ${esc(printedOn())}</div>`);
   }
-  function yearHTML(b, list) {
-    const teacher = list.find(x => x.teacherName)?.teacherName || "";
-    return frame(`
-      ${header("Breakdown", [["Session", b.session], ["Class", b.cls], ["Subject", b.subject], ["Teacher", teacher]])}
-      <table class="b-year">
-        <thead><tr><th class="c-m">Month</th><th>Book</th><th>Project</th></tr></thead>
-        <tbody>${list.map(x => `<tr><td class="c-m">${esc(x.month)}</td><td>${para(x.book)}</td><td>${para(x.project)}</td></tr>`).join("")}</tbody>
-      </table>
-      ${sigs()}
-      <div class="b-stamp">Printed on ${esc(printedOn())}</div>`);
+  // Year report: every month of the session, filled or not
+  const STATUS = { submitted: ["Submitted", "ok"], locked: ["Submitted", "ok"], draft: ["Draft", "dr"], none: ["Not filled", "no"] };
+  function yearRows(months, list) {
+    const by = new Map(list.map(x => [x.month, x]));
+    const extra = list.filter(x => !months.includes(x.month)).map(x => x.month);
+    return [...months, ...extra].map(m => ({ month: m, d: by.get(m) || null }));
   }
-  function preview(html, title) {
-    modal(`<div class="pv-head"><h3>Print Preview <span class="muted">· A4</span></h3>
+  const filled = d => !!d && (String(d.book || "").trim() || String(d.project || "").trim());
+  function yearSummary(rows) {
+    const n = rows.length, f = rows.filter(r => filled(r.d)).length;
+    const sub = rows.filter(r => r.d && ["submitted", "locked"].includes(r.d.status)).length;
+    return { n, f, sub, draft: rows.filter(r => r.d && !["submitted", "locked"].includes(r.d.status)).length, none: n - rows.filter(r => r.d).length };
+  }
+  function yearHTML(info, rows) {
+    const sm = yearSummary(rows), pct = sm.n ? Math.round(sm.f / sm.n * 100) : 0;
+    return `<div class="bdoc land">${`<table class="b-pg"><thead><tr><td><div class="b-sp sm"></div></td></tr></thead><tfoot><tr><td><div class="b-sp sm"></div></td></tr></tfoot><tbody><tr><td>
+      ${header("Yearly Breakdown", [["Session", info.session], ["Class", info.cls], ["Subject", info.subject], ["Teacher", info.teacher]])}
+      <div class="y-sum">
+        <div class="y-bar"><div style="width:${pct}%"></div></div>
+        <span><b>${sm.f}</b> of ${sm.n} months filled</span>
+        <span class="y-k ok">Submitted ${sm.sub}</span><span class="y-k dr">Draft ${sm.draft}</span><span class="y-k no">Not filled ${sm.none}</span>
+      </div>
+      <table class="y-tbl">
+        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th><th>Book</th><th>Project</th><th class="y-s">Status</th></tr></thead>
+        <tbody>${rows.map((r, i) => {
+          const st_ = r.d ? (STATUS[r.d.status] || STATUS.draft) : STATUS.none;
+          return `<tr class="${r.d ? "" : "y-empty"}"><td class="y-n">${i + 1}</td><td class="y-m">${esc(r.month)}</td>
+            <td>${r.d ? para(r.d.book) : `<span class="b-empty">Not filled yet</span>`}</td>
+            <td>${r.d ? para(r.d.project) : `<span class="b-empty">Not filled yet</span>`}</td>
+            <td class="y-s"><span class="y-k ${st_[1]}">${st_[0]}</span></td></tr>`;
+        }).join("")}</tbody>
+      </table>
+      <div class="b-sigs">${["Teacher", "Coordinator", "Principal"].map(x => `<div class="b-sig"><div class="line"></div>${x}</div>`).join("")}</div>
+      <div class="b-stamp">Printed on ${esc(printedOn())}</div>
+    </td></tr></tbody></table>`}</div>`;
+  }
+
+  // ================================================================ year report page
+  function renderReport() {
+    const s = st.settings; if (!s) return;
+    cleanup();
+    const pre = st.bdReport || {}; st.bdReport = null;
+    const r = (st.bdRep = { ...(st.bdRep || {}), ...pre });
+    const names = s.sessions.map(x => x.name);
+    if (!r.session || !names.includes(r.session)) r.session = visible(s.sessions)[0] || names[0];
+    const opt = (list, val, ph) => `<option value="" ${val ? "" : "selected"} disabled>${ph}</option>` + list.map(v => `<option ${v === val ? "selected" : ""}>${esc(v)}</option>`).join("");
+    const withVal = (list, val) => val && !list.includes(val) ? [...list, val] : list;
+    $("#view").innerHTML = `
+    <section class="container">
+      <div class="page-head row">
+        <div><h1>Year Report</h1><p class="muted">All months of one class and subject together: what is covered from the book and the project for each month.</p></div>
+        <div class="row gap"><button class="btn ghost" id="yrXl" disabled>⬇ Excel</button><button class="btn primary" id="yrPrint" disabled>🖨 Print</button></div>
+      </div>
+      <form class="card bd-sel" id="yrSel">
+        <label>Session<select name="session">${s.sessions.map(x => `<option ${x.name === r.session ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label><span>Class <span class="req">*</span></span><select name="cls">${opt(withVal(visible(s.classes), r.cls), r.cls, "Select class")}</select></label>
+        <label><span>Subject <span class="req">*</span></span><select name="subject">${opt(withVal(visible(s.subjects), r.subject), r.subject, "Select subject")}</select></label>
+        <label id="yrTeacherWrap" hidden>Teacher<select name="owner"></select></label>
+      </form>
+      <div id="yrBody"><div class="card soft muted bd-wait">Select the class and subject to see the year report.</div></div>
+    </section>`;
+    let all = [], rows = [], info = null;
+    const months = () => visible(s.months);
+    const draw = () => {
+      const body = $("#yrBody");
+      $("#yrPrint").disabled = $("#yrXl").disabled = true;
+      if (!r.cls || !r.subject) { body.innerHTML = `<div class="card soft muted bd-wait">Select the class and subject to see the year report.</div>`; return; }
+      let list = all.filter(x => x.cls === r.cls && x.subject === r.subject);
+      // more than one teacher for this class and subject: choose whose
+      const owners = [...new Map(list.map(x => [x.ownerEmail || "", x.teacherName || S.toUsername(x.ownerEmail || "") || "—"])).entries()];
+      const tw = $("#yrTeacherWrap"), ts = tw.querySelector("select");
+      tw.hidden = owners.length < 2;
+      if (owners.length && !owners.some(([e]) => e === r.owner)) r.owner = owners[0][0];
+      ts.innerHTML = owners.map(([e, n]) => `<option value="${esc(e)}" ${e === r.owner ? "selected" : ""}>${esc(n)}</option>`).join("");
+      if (owners.length > 1) list = list.filter(x => (x.ownerEmail || "") === r.owner);
+      rows = yearRows(months(), list);
+      info = { session: r.session, cls: r.cls, subject: r.subject, teacher: list.find(x => x.teacherName)?.teacherName || "" };
+      const sm = yearSummary(rows), pct = sm.n ? Math.round(sm.f / sm.n * 100) : 0;
+      if (!list.length) { body.innerHTML = `<div class="card empty">No breakdown has been made yet for <b>${esc(r.cls)} · ${esc(r.subject)}</b> in ${esc(r.session)}.</div>`; return; }
+      $("#yrPrint").disabled = $("#yrXl").disabled = false;
+      body.innerHTML = `
+        <div class="card yr-head">
+          <div><h3>${esc(r.cls)} · ${esc(r.subject)} <span class="muted sm">${esc(r.session)}</span></h3>${info.teacher ? `<div class="muted">Teacher: <b>${esc(info.teacher)}</b></div>` : ""}</div>
+          <div class="yr-prog"><div class="y-bar"><div style="width:${pct}%"></div></div><span><b>${sm.f}</b> of ${sm.n} months filled</span></div>
+          <div class="yr-keys"><span class="y-k ok">Submitted ${sm.sub}</span><span class="y-k dr">Draft ${sm.draft}</span><span class="y-k no">Not filled ${sm.none}</span></div>
+        </div>
+        <div class="yr-grid">${rows.map((x, i) => {
+          const k = x.d ? (STATUS[x.d.status] || STATUS.draft) : STATUS.none;
+          return `<div class="yr-card ${x.d ? "" : "yr-empty"}">
+            <div class="yr-mh"><span class="yr-no">${i + 1}</span><b>${esc(x.month)}</b><span class="y-k ${k[1]}">${k[0]}</span></div>
+            ${x.d ? `<div class="yr-sec"><div class="yr-lbl">📘 Book</div><div class="yr-txt">${para(x.d.book)}</div></div>
+            <div class="yr-sec"><div class="yr-lbl">🧪 Project</div><div class="yr-txt">${para(x.d.project)}</div></div>
+            <button class="btn sm ghost" data-om="${esc(x.month)}">Open</button>`
+            : `<div class="muted yr-none">Not filled yet</div>`}
+          </div>`;
+        }).join("")}</div>`;
+    };
+    const sub = () => {
+      if (bd.unsubList) bd.unsubList();
+      $("#yrBody").innerHTML = `<div class="loading">Loading…</div>`;
+      bd.unsubList = S.watchBatches(r.session, (list, err) => {
+        if (err) { $("#yrBody").innerHTML = `<div class="card">Load error: ${esc(err.message)}</div>`; return; }
+        all = list; draw();
+      }, isStaff() ? null : st.user.uid, COLL);
+    };
+    $("#yrSel").onchange = e => {
+      const el = e.target; r[el.name] = el.value;
+      if (el.name === "session") sub(); else { if (el.name !== "owner") r.owner = ""; draw(); }
+    };
+    $("#yrBody").onclick = e => {
+      const b = e.target.closest("[data-om]"); if (!b) return;
+      st.bdOpen = { session: r.session, cls: r.cls, subject: r.subject, month: b.dataset.om }; go("bnew");
+    };
+    $("#yrPrint").onclick = () => preview(yearHTML(info, rows), `Year Breakdown - ${r.cls} - ${r.subject} ${r.session}`, true);
+    $("#yrXl").onclick = () => {
+      const data = [["Session", "Class", "Subject", "Teacher", "Month", "Book", "Project", "Status"]];
+      rows.forEach(x => data.push([info.session, info.cls, info.subject, info.teacher, x.month, x.d?.book || "", x.d?.project || "", x.d ? (STATUS[x.d.status] || STATUS.draft)[0] : "Not filled"]));
+      downloadBlob(buildXlsx([{ name: "Year Breakdown", rows: data, widths: [11, 12, 16, 22, 12, 60, 60, 12] }]), `Year Breakdown ${r.cls} ${r.subject} ${r.session}.xlsx`);
+    };
+    sub();
+  }
+
+  function preview(html, title, land = false) {
+    modal(`<div class="pv-head"><h3>Print Preview <span class="muted">· A4${land ? " landscape" : ""}</span></h3>
       <div class="pv-actions"><button class="btn ghost" data-x>Close</button><button class="btn primary" id="bpPrint">🖨 Print / Save PDF</button></div></div>
-      <div class="pv-wrap"><div class="bdoc-screen">${html}</div></div>`, async c => {
+      <div class="pv-wrap"><div class="bdoc-screen ${land ? "land" : ""}">${html}</div></div>`, async c => {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
       try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
       $("#bpPrint").onclick = () => {
         const root = $("#printRoot");
-        root.className = "bdp"; root.innerHTML = html;
+        root.className = "bdp" + (land ? " land" : ""); root.innerHTML = html;
         document.title = title;
         const done = () => { root.className = ""; root.innerHTML = ""; document.title = "SOS Work Sheet — The Royal School Gojra"; window.removeEventListener("afterprint", done); };
         window.addEventListener("afterprint", done);
@@ -268,7 +379,6 @@ export function initBreakdowns(ctx) {
     });
   }
   const printBreakdown = d => preview(breakdownHTML(d), `Breakdown - ${d.cls} - ${d.subject} - ${d.month} ${d.session}`);
-  const printYear = (b, list) => preview(yearHTML(b, list), `Breakdown - ${b.cls} - ${b.subject} ${b.session}`);
 
-  return { renderNew, renderList, cleanup, flush, hasUnsaved };
+  return { renderNew, renderList, renderReport, cleanup, flush, hasUnsaved };
 }
