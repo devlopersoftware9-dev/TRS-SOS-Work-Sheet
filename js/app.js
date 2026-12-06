@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.20.0";
-import { APP_VERSION } from "./version.js?v=1.20.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.20.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.0";
-import { initModules } from "./module.js?v=1.20.0";
-import { initWorksheets } from "./ws.js?v=1.20.0";
-import { initBreakdowns } from "./breakdown.js?v=1.20.0";
-import { initVoice } from "./voice.js?v=1.20.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.20.0";
+import * as S from "./store.js?v=1.20.1";
+import { APP_VERSION } from "./version.js?v=1.20.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.20.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.1";
+import { initModules } from "./module.js?v=1.20.1";
+import { initWorksheets } from "./ws.js?v=1.20.1";
+import { initBreakdowns } from "./breakdown.js?v=1.20.1";
+import { initVoice } from "./voice.js?v=1.20.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.20.1";
 
 // ------------------------------------------------------------------ state
 const st = {

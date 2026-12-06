@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.20.0";
-import { printedOn } from "./print.js?v=1.20.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.0";
+import * as S from "./store.js?v=1.20.1";
+import { printedOn } from "./print.js?v=1.20.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.1";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -26,10 +26,16 @@ export function initBreakdowns(ctx) {
   async function flush() {
     clearTimeout(bd.timer);
     if (!bd.id || !Object.keys(bd.dirty).length) return;
-    const ch = bd.dirty; bd.dirty = {}; bd.saving = true; setSaveState("Saving…");
-    try { await S.updateBatch(bd.id, ch, COLL); setSaveState("Saved ✓"); }
-    catch (e) { bd.dirty = { ...ch, ...bd.dirty }; setSaveState("Not saved"); toast("Could not save: " + e.message, "err"); }
-    bd.saving = false;
+    const id = bd.id, ready = bd.ready, ch = bd.dirty;
+    bd.dirty = {}; bd.saving = true; setSaveState("Saving…");
+    try {
+      if (ready && !(await ready)) { if (bd.id === id) bd.dirty = { ...ch, ...bd.dirty }; return; }   // wait until it exists
+      await S.updateBatch(id, ch, COLL);
+      if (bd.id === id) setSaveState("Saved ✓");
+    } catch (e) {
+      if (bd.id === id) { bd.dirty = { ...ch, ...bd.dirty }; setSaveState("Not saved"); }
+      toast("Could not save: " + e.message, "err");
+    } finally { bd.saving = false; }
   }
   const setSaveState = t => { const el = $("#bdSave"); if (el) el.textContent = t; };
   const schedule = () => { setSaveState("Typing…"); clearTimeout(bd.timer); bd.timer = setTimeout(flush, 900); };
@@ -62,37 +68,51 @@ export function initBreakdowns(ctx) {
     tryOpen();
   }
 
+  // Opens at once: the form is shown straight away (from this device's copy
+  // when there is one) while the breakdown is checked/created in the background.
   async function tryOpen() {
     const v = Object.fromEntries(new FormData($("#bdSel")));
     if (!v.session || !v.cls || !v.subject || !v.month) return;
     const id = S.batchId(v);
     if (id === bd.id) return;
-    await flush();
+    flush();   // save the previous one in the background
     if (bd.unsub) { bd.unsub(); bd.unsub = null; }
-    bd.id = id; bd.doc = null;
-    $("#bdBody").innerHTML = `<div class="loading">Opening…</div>`;
-    try {
-      const r = await S.ensureBatch(id, { session: v.session, month: v.month, cls: v.cls, subject: v.subject }, COLL);
+    bd.id = id; bd.dirty = {};
+    const meta = { session: v.session, month: v.month, cls: v.cls, subject: v.subject };
+    // a blank breakdown to type into until the real one arrives
+    bd.doc = { ...meta, status: "draft", createdBy: st.user.uid, ownerEmail: st.user.email, teacherName: st.user.role === "teacher" ? st.user.name || "" : "", _temp: true };
+    let real = false, ready;
+    bd.ready = new Promise(r => ready = r);
+    const taken = () => {
       if (bd.id !== id) return;
-      if (r === "taken") {
-        bd.id = null;
-        $("#bdBody").innerHTML = `<div class="card notice">A breakdown for <b>${esc(v.cls)} · ${esc(v.subject)} · ${esc(v.month)}</b> has already been made by another teacher. Please check your selection, or contact the Admin.</div>`;
-        return;
-      }
-    } catch (err) { $("#bdBody").innerHTML = `<div class="card">Could not open: ${esc(err.message || err)}</div>`; return; }
-    let first = true;
-    bd.unsub = S.watchBatch(id, d => {
+      bd.id = null; bd.dirty = {}; if (bd.unsub) { bd.unsub(); bd.unsub = null; }
+      $("#bdBody").innerHTML = `<div class="card notice">A breakdown for <b>${esc(v.cls)} · ${esc(v.subject)} · ${esc(v.month)}</b> has already been made by another teacher. Please check your selection, or contact the Admin.</div>`;
+    };
+    bd.unsub = S.watchBatch(id, (d, _p, err) => {
       if (bd.id !== id) return;
-      if (!d) { $("#bdBody").innerHTML = `<div class="card">This breakdown was not found.</div>`; return; }
+      if (err) { if (err.code === "permission-denied") taken(); return; }
+      if (!d) return;   // not made yet: keep the blank form
       bd.doc = d;
-      if (first) { first = false; drawForm(); return; }
-      // someone else changed it: update fields that are not being typed in
+      if (!real) {
+        real = true;
+        if (!Object.keys(bd.dirty).length) return drawForm();   // nothing typed yet: show the saved version
+      }
+      // update the boxes that are not being typed in
       [...secs().map(x => x.key), "teacherName"].forEach(k => {
         const el = $(`[data-bk="${k}"]`), path = k === "teacherName" ? k : bdPath(k), val = k === "teacherName" ? (d.teacherName || "") : bdVal(d, k);
         if (el && document.activeElement !== el && !(path in bd.dirty) && el.value !== val) { el.value = val; grow(el); }
       });
       const sb = $("#bdStatus"); if (sb) sb.innerHTML = statusBadge(d.status);
     }, COLL);
+    if (!real) drawForm();
+    S.ensureBatch(id, meta, COLL).then(r => {
+      if (r === "taken") { ready(false); return taken(); }
+      ready(true);
+      if (bd.id === id && Object.keys(bd.dirty).length) flush();
+    }).catch(err => {
+      ready(false);
+      if (bd.id === id) $("#bdBody").innerHTML = `<div class="card">Could not open: ${esc(err.message || err)}</div>`;
+    });
   }
 
   const grow = el => { if (el.tagName !== "TEXTAREA") return; el.style.height = "auto"; el.style.height = Math.max(el.scrollHeight + 2, 160) + "px"; };
