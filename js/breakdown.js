@@ -1,14 +1,21 @@
-// Breakdown: for each class, subject and month the teacher writes the Book
-// part (what is covered from the book) and the Project, then submits.
-import * as S from "./store.js?v=1.19.1";
-import { printedOn } from "./print.js?v=1.19.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.1";
+// Breakdown: for each class, subject and month the teacher fills the heads
+// set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
+import * as S from "./store.js?v=1.20.0";
+import { printedOn } from "./print.js?v=1.20.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.0";
 
 const COLL = "breakdowns";
+const BUILTIN = ["book", "project"];
+// Book and Project are stored at the top level; heads added later in fields.<key>
+export const bdVal = (d, k) => String((BUILTIN.includes(k) ? d?.[k] : d?.fields?.[k]) || "");
+const bdPath = k => BUILTIN.includes(k) ? k : `fields.${k}`;
 
 export function initBreakdowns(ctx) {
   const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible } = ctx;
   const bd = { id: null, doc: null, unsub: null, unsubList: null, dirty: {}, timer: null, saving: false };
+  const cfg = () => st.settings.breakdown || {};
+  const secs = () => (cfg().sections || []).filter(x => x.show !== false);
+  const sigList = k => (cfg()[k] || []).filter(x => x.show !== false).map(x => x.label);
   const canEdit = d => !!d && (isAdmin() || (d.createdBy === st.user.uid && st.user.role !== "coordinator"));
 
   function cleanup() {
@@ -39,7 +46,7 @@ export function initBreakdowns(ctx) {
     $("#view").innerHTML = `
     <section class="container">
       <div class="page-head"><h1>Breakdown</h1>
-        <p class="muted">Choose the class, subject and month. Then write what will be covered from the book and the project, and submit.</p></div>
+        <p class="muted">Choose the class, subject and month. Then fill in ${esc(secs().map(x => x.label).join(", ").replace(/, ([^,]*)$/, " and $1"))}, and submit.</p></div>
       <form class="card stack" id="bdSel">
         <div class="bd-sel">
           ${sessions.length > 1 || (v.session && !sessions.includes(v.session)) ? `<label>Session<select name="session" required>${opt(withVal(sessions, v.session), v.session, "Select session")}</select></label>` : `<input type="hidden" name="session" value="${esc(v.session || sessions[0] || "")}">`}
@@ -80,9 +87,9 @@ export function initBreakdowns(ctx) {
       bd.doc = d;
       if (first) { first = false; drawForm(); return; }
       // someone else changed it: update fields that are not being typed in
-      ["book", "project", "teacherName"].forEach(k => {
-        const el = $(`[data-bk="${k}"]`);
-        if (el && document.activeElement !== el && !(k in bd.dirty) && el.value !== (d[k] || "")) { el.value = d[k] || ""; grow(el); }
+      [...secs().map(x => x.key), "teacherName"].forEach(k => {
+        const el = $(`[data-bk="${k}"]`), path = k === "teacherName" ? k : bdPath(k), val = k === "teacherName" ? (d.teacherName || "") : bdVal(d, k);
+        if (el && document.activeElement !== el && !(path in bd.dirty) && el.value !== val) { el.value = val; grow(el); }
       });
       const sb = $("#bdStatus"); if (sb) sb.innerHTML = statusBadge(d.status);
     }, COLL);
@@ -101,14 +108,10 @@ export function initBreakdowns(ctx) {
           <button class="btn ghost" id="bdPrint" type="button">🖨 Print</button>
         </div>
         ${!ed ? `<div class="notice">You can view and print this breakdown.</div>` : ""}
-        <div class="bd-part">
-          <div class="bd-head"><span class="bd-ic">📘</span><div><b>Book</b><div class="muted sm">Chapters, units, pages and topics from the book for this month.</div></div></div>
-          <textarea data-bk="book" placeholder="e.g. Unit 11 (Senses), pages 85–91. Exercise questions, diagrams…" ${ed ? "" : "readonly"}>${esc(d.book || "")}</textarea>
-        </div>
-        <div class="bd-part">
-          <div class="bd-head"><span class="bd-ic">🧪</span><div><b>Project</b><div class="muted sm">The project or activity for this month.</div></div></div>
-          <textarea data-bk="project" placeholder="e.g. Draw and colour the sense organs and write their names." ${ed ? "" : "readonly"}>${esc(d.project || "")}</textarea>
-        </div>
+        ${secs().map((x, i) => `<div class="bd-part">
+          <div class="bd-head"><span class="bd-ic">${i + 1}</span><div><b>${esc(x.label)}</b>${x.hint ? `<div class="muted sm">${esc(x.hint)}</div>` : ""}</div></div>
+          <textarea data-bk="${esc(x.key)}" placeholder="Write the ${esc(x.label.toLowerCase())} here…" ${ed ? "" : "readonly"}>${esc(bdVal(d, x.key))}</textarea>
+        </div>`).join("")}
         <label>Teacher Name<input data-bk="teacherName" value="${esc(teacher)}" ${ed && (isAdmin() || !st.user.name) ? "" : "readonly"} placeholder="Teacher's full name"></label>
         <p class="hint">Tip: tap a box and use 🎤 Voice to speak instead of typing. Everything saves automatically.</p>
         ${ed ? `<div class="row gap wrap bd-actions"><button class="btn primary lg" id="bdSubmit" type="button">Submit Breakdown ✓</button></div>` : ""}
@@ -117,14 +120,14 @@ export function initBreakdowns(ctx) {
     if (ed && !d.teacherName && teacher) bd.dirty.teacherName = teacher, schedule();
     $$("[data-bk]").forEach(el => {
       grow(el);
-      el.addEventListener("input", () => { if (!ed) return; bd.dirty[el.dataset.bk] = el.value; grow(el); schedule(); });
+      el.addEventListener("input", () => { if (!ed) return; const k = el.dataset.bk; bd.dirty[k === "teacherName" ? k : bdPath(k)] = el.value; grow(el); schedule(); });
     });
-    $("#bdPrint").onclick = async () => { await flush(); printBreakdown({ ...bd.doc, ...bd.dirty }); };
+    $("#bdPrint").onclick = async () => { await flush(); printBreakdown(bd.doc); };
     const sb = $("#bdSubmit");
     if (sb) sb.onclick = async () => {
-      const cur = { ...bd.doc, ...bd.dirty };
-      const name = (cur.teacherName || "").trim();
-      if (!String(cur.book || "").trim() && !String(cur.project || "").trim()) return toast("Please write the Book part or the Project first", "err");
+      const cur = bd.doc;
+      const name = ($('[data-bk="teacherName"]')?.value || "").trim();
+      if (!secs().some(x => ($(`[data-bk="${x.key}"]`)?.value || "").trim())) return toast(`Please fill in ${secs()[0]?.label || "the form"} first`, "err");
       if (!name) { toast("Please write the teacher's name", "err"); return $('[data-bk="teacherName"]').focus(); }
       if (!(await confirmBox("Submit breakdown?", `<b>${esc(cur.cls)} · ${esc(cur.subject)} · ${esc(cur.month)}</b><br>Teacher: <b>${esc(name)}</b><br><br>You can still edit and print it after submitting.`, "Submit"))) return;
       bd.dirty.status = "submitted"; bd.dirty.teacherName = name; bd.dirty.submittedAt = S.getMode() === "local" ? Date.now() : new Date();
@@ -176,8 +179,7 @@ export function initBreakdowns(ctx) {
             <div class="bi-title">${esc(b.cls)} · ${esc(b.subject)}</div>
             <div class="bi-sub">${esc(b.month)} · ${esc(b.session)}${b.teacherName ? " · " + esc(b.teacherName) : ""}</div>
             <div class="bi-meta">${statusBadge(b.status)}</div>
-            ${b.book ? `<div class="bd-snip"><b>Book:</b> ${esc(short(b.book))}</div>` : ""}
-            ${b.project ? `<div class="bd-snip"><b>Project:</b> ${esc(short(b.project))}</div>` : ""}
+            ${secs().slice(0, 3).filter(x => bdVal(b, x.key).trim()).map(x => `<div class="bd-snip"><b>${esc(x.label)}:</b> ${esc(short(bdVal(b, x.key)))}</div>`).join("")}
           </div>
           <div class="bi-actions">
             <button class="btn sm primary" data-open>Open</button>
@@ -221,7 +223,7 @@ export function initBreakdowns(ctx) {
   // ================================================================ print
   const para = t => esc(String(t || "").trim()).replace(/\n/g, "<br>") || `<span class="b-empty">—</span>`;
   const school = () => esc(st.settings.schoolName || "The Royal School Gojra");
-  const sigs = () => `<div class="b-sigs">${["Teacher", "Coordinator", "Principal"].map(x => `<div class="b-sig"><div class="line"></div>${x}</div>`).join("")}</div>`;
+  const sigs = list => list.length ? `<div class="b-sigs" style="grid-template-columns:repeat(${list.length},1fr)">${list.map(x => `<div class="b-sig"><div class="line"></div>${esc(x)}</div>`).join("")}</div>` : "";
   const frame = inner => `<div class="bdoc"><table class="b-pg"><thead><tr><td><div class="b-sp"></div></td></tr></thead><tfoot><tr><td><div class="b-sp"></div></td></tr></tfoot><tbody><tr><td>${inner}</td></tr></tbody></table></div>`;
   const header = (title, rows) => `
     <div class="b-top">
@@ -232,11 +234,10 @@ export function initBreakdowns(ctx) {
 
   function breakdownHTML(d) {
     return frame(`
-      ${header("Monthly Breakdown", [["Session", d.session], ["Class", d.cls], ["Subject", d.subject], ["Month", d.month]])}
-      <section class="b-box"><div class="b-bh"><span class="b-tag">Book</span><span class="b-sub">Chapters, pages and topics</span></div><div class="b-txt">${para(d.book)}</div></section>
-      <section class="b-box"><div class="b-bh"><span class="b-tag">Project</span><span class="b-sub">Project / activity</span></div><div class="b-txt">${para(d.project)}</div></section>
+      ${header(esc(cfg().monthTitle || "Monthly Breakdown"), [["Session", d.session], ["Class", d.cls], ["Subject", d.subject], ["Month", d.month]])}
+      ${secs().map(x => `<section class="b-box"><div class="b-bh"><span class="b-tag">${esc(x.label)}</span></div><div class="b-txt" style="min-height:${secs().length > 2 ? 30 : 45}mm">${para(bdVal(d, x.key))}</div></section>`).join("")}
       ${d.teacherName ? `<p class="b-by">Prepared by: <b>${esc(d.teacherName)}</b></p>` : ""}
-      ${sigs()}
+      ${sigs(sigList("monthSignatures"))}
       <div class="b-stamp">Printed on ${esc(printedOn())}</div>`);
   }
   // Year report: every month of the session, filled or not
@@ -246,7 +247,7 @@ export function initBreakdowns(ctx) {
     const extra = list.filter(x => !months.includes(x.month)).map(x => x.month);
     return [...months, ...extra].map(m => ({ month: m, d: by.get(m) || null }));
   }
-  const filled = d => !!d && (String(d.book || "").trim() || String(d.project || "").trim());
+  const filled = d => !!d && secs().some(x => bdVal(d, x.key).trim());
   function yearSummary(rows) {
     const n = rows.length, f = rows.filter(r => filled(r.d)).length;
     const sub = rows.filter(r => r.d && ["submitted", "locked"].includes(r.d.status)).length;
@@ -255,20 +256,19 @@ export function initBreakdowns(ctx) {
   function yearHTML(info, rows) {
     const sm = yearSummary(rows), pct = sm.n ? Math.round(sm.f / sm.n * 100) : 0;
     return `<div class="bdoc land">${`<table class="b-pg"><thead><tr><td><div class="b-sp sm"></div></td></tr></thead><tfoot><tr><td><div class="b-sp sm"></div></td></tr></tfoot><tbody><tr><td>
-      ${header("Yearly Breakdown", [["Session", info.session], ["Class", info.cls], ["Subject", info.subject], ["Teacher", info.teacher]])}
+      ${header(esc(cfg().yearTitle || "Yearly Breakdown"), [["Session", info.session], ["Class", info.cls], ["Subject", info.subject], ["Teacher", info.teacher]])}
       <div class="y-sum">
         <div class="y-bar"><div style="width:${pct}%"></div></div>
         <span><b>${sm.f}</b> of ${sm.n} months filled</span>
       </div>
       <table class="y-tbl">
-        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th><th>Book</th><th>Project</th></tr></thead>
+        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th>${secs().map(x => `<th>${esc(x.label)}</th>`).join("")}</tr></thead>
         <tbody>${rows.map((r, i) => {
           return `<tr class="${r.d ? "" : "y-empty"}"><td class="y-n">${i + 1}</td><td class="y-m">${esc(r.month)}</td>
-            <td>${r.d ? para(r.d.book) : `<span class="b-empty">Not filled yet</span>`}</td>
-            <td>${r.d ? para(r.d.project) : `<span class="b-empty">Not filled yet</span>`}</td></tr>`;
+            ${secs().map(x => `<td>${r.d ? para(bdVal(r.d, x.key)) : `<span class="b-empty">Not filled yet</span>`}</td>`).join("")}</tr>`;
         }).join("")}</tbody>
       </table>
-      <div class="b-sigs">${["Coordinator", "Vice Principal", "Principal"].map(x => `<div class="b-sig"><div class="line"></div>${x}</div>`).join("")}</div>
+      ${sigs(sigList("yearSignatures"))}
       <div class="b-stamp">Printed on ${esc(printedOn())}</div>
     </td></tr></tbody></table>`}</div>`;
   }
@@ -286,7 +286,7 @@ export function initBreakdowns(ctx) {
     $("#view").innerHTML = `
     <section class="container">
       <div class="page-head row">
-        <div><h1>Year Report</h1><p class="muted">All months of one class and subject together: what is covered from the book and the project for each month.</p></div>
+        <div><h1>Year Report</h1><p class="muted">All months of one class and subject together: every month in one place.</p></div>
         <div class="row gap"><button class="btn ghost" id="yrXl" disabled>⬇ Excel</button><button class="btn primary" id="yrPrint" disabled>🖨 Print</button></div>
       </div>
       <form class="card bd-sel" id="yrSel">
@@ -326,8 +326,7 @@ export function initBreakdowns(ctx) {
           const k = x.d ? (STATUS[x.d.status] || STATUS.draft) : STATUS.none;
           return `<div class="yr-card ${x.d ? "" : "yr-empty"}">
             <div class="yr-mh"><span class="yr-no">${i + 1}</span><b>${esc(x.month)}</b><span class="y-k ${k[1]}">${k[0]}</span></div>
-            ${x.d ? `<div class="yr-sec"><div class="yr-lbl">📘 Book</div><div class="yr-txt">${para(x.d.book)}</div></div>
-            <div class="yr-sec"><div class="yr-lbl">🧪 Project</div><div class="yr-txt">${para(x.d.project)}</div></div>
+            ${x.d ? `${secs().map(sc => `<div class="yr-sec"><div class="yr-lbl">${esc(sc.label)}</div><div class="yr-txt">${para(bdVal(x.d, sc.key))}</div></div>`).join("")}
             <button class="btn sm ghost" data-om="${esc(x.month)}">Open</button>`
             : `<div class="muted yr-none">Not filled yet</div>`}
           </div>`;
@@ -351,9 +350,9 @@ export function initBreakdowns(ctx) {
     };
     $("#yrPrint").onclick = () => preview(yearHTML(info, rows), `Year Breakdown - ${r.cls} - ${r.subject} ${r.session}`, true);
     $("#yrXl").onclick = () => {
-      const data = [["Session", "Class", "Subject", "Teacher", "Month", "Book", "Project", "Status"]];
-      rows.forEach(x => data.push([info.session, info.cls, info.subject, info.teacher, x.month, x.d?.book || "", x.d?.project || "", x.d ? (STATUS[x.d.status] || STATUS.draft)[0] : "Not filled"]));
-      downloadBlob(buildXlsx([{ name: "Year Breakdown", rows: data, widths: [11, 12, 16, 22, 12, 60, 60, 12] }]), `Year Breakdown ${r.cls} ${r.subject} ${r.session}.xlsx`);
+      const data = [["Session", "Class", "Subject", "Teacher", "Month", ...secs().map(x => x.label), "Status"]];
+      rows.forEach(x => data.push([info.session, info.cls, info.subject, info.teacher, x.month, ...secs().map(sc => x.d ? bdVal(x.d, sc.key) : ""), x.d ? (STATUS[x.d.status] || STATUS.draft)[0] : "Not filled"]));
+      downloadBlob(buildXlsx([{ name: "Year Breakdown", rows: data, widths: [11, 12, 16, 22, 12, ...secs().map(() => 50), 12] }]), `Year Breakdown ${r.cls} ${r.subject} ${r.session}.xlsx`);
     };
     sub();
   }

@@ -90,6 +90,17 @@ export const DEFAULT_SETTINGS = {
     { key: "diaryCw", label: "Diary: CW", type: "text", show: true, builtin: true },
     { key: "diaryHw", label: "Diary: HW", type: "text", show: true, builtin: true }
   ],
+  // ---------------- Breakdown (Super Admin can rename, add, hide and reorder)
+  breakdown: {
+    monthTitle: "Monthly Breakdown",
+    yearTitle: "Yearly Breakdown",
+    sections: [
+      { key: "book", label: "Book", hint: "Chapters, units, pages and topics from the book for this month.", show: true, builtin: true },
+      { key: "project", label: "Project", hint: "The project or activity for this month.", show: true, builtin: true }
+    ],
+    monthSignatures: [{ label: "Teacher", show: true }, { label: "Coordinator", show: true }, { label: "Principal", show: true }],
+    yearSignatures: [{ label: "Coordinator", show: true }, { label: "Vice Principal", show: true }, { label: "Principal", show: true }]
+  },
   // ---------------- Worksheets
   worksheet: { showDate: false, showRoll: false, defaultLayout: "landscape" },
   printTeacherName: true,

@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.19.1";
-import { APP_VERSION } from "./version.js?v=1.19.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.19.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.19.1";
-import { initModules } from "./module.js?v=1.19.1";
-import { initWorksheets } from "./ws.js?v=1.19.1";
-import { initBreakdowns } from "./breakdown.js?v=1.19.1";
-import { initVoice } from "./voice.js?v=1.19.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.19.1";
+import * as S from "./store.js?v=1.20.0";
+import { APP_VERSION } from "./version.js?v=1.20.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.20.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.0";
+import { initModules } from "./module.js?v=1.20.0";
+import { initWorksheets } from "./ws.js?v=1.20.0";
+import { initBreakdowns } from "./breakdown.js?v=1.20.0";
+import { initVoice } from "./voice.js?v=1.20.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.20.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -36,7 +36,7 @@ const isStaff = () => S.seesAll(st.user);            // sees everyone's work
 const isAdmin = () => can("editAll");                // may edit anyone's work
 const canDelete = () => can("deleteWork");
 const canAssign = () => isSuper() || (can("editAll") && can("users"));   // give work to another user
-const SET_TABS = [["general", "General", "formSettings"], ["lists", "Class / Subject / Month", "lists"], ["columns", "Form Columns", "formSettings"], ["sigs", "Signatures", "formSettings"], ["module", "Class Module", "formSettings"], ["worksheet", "Worksheet", "formSettings"], ["users", "Users", "users"], ["backup", "Backup", "backup"], ["log", "Delete Log", "super"]];
+const SET_TABS = [["general", "General", "formSettings"], ["lists", "Class / Subject / Month", "lists"], ["columns", "Form Columns", "formSettings"], ["sigs", "Signatures", "formSettings"], ["module", "Class Module", "formSettings"], ["worksheet", "Worksheet", "formSettings"], ["breakdown", "Breakdown", "formSettings"], ["users", "Users", "users"], ["backup", "Backup", "backup"], ["log", "Delete Log", "super"]];
 const myTabs = () => SET_TABS.filter(t => t[2] === "super" ? isSuper() : can(t[2]));
 const ROLE_LABEL = { superadmin: "Super Admin", admin: "Admin", coordinator: "Coordinator", teacher: "Teacher" };
 const visible = list => (list || []).filter(x => !x.hidden).map(x => x.name);
@@ -1066,6 +1066,58 @@ function renderSettings() {
         </div>
       </div>`;
     }
+    if (t === "breakdown") {
+      const b = s.breakdown;
+      const sigBlock = (k, title) => `
+          <div class="card">
+            <div class="le-head"><h3>${title}</h3></div>
+            <div class="le" data-bsig="${k}">
+              ${b[k].map((g, i) => `
+                <div class="le-row ${g.show !== false ? "" : "is-hidden"}" data-i="${i}">
+                  <input value="${esc(g.label)}" data-act="rename">
+                  <button class="icon" data-act="up">↑</button>
+                  <button class="icon" data-act="down">↓</button>
+                  <button class="icon ${g.show !== false ? "" : "off"}" data-act="hide">${g.show !== false ? "👁" : "🚫"}</button>
+                  <button class="icon danger-t" data-act="del">✕</button>
+                </div>`).join("")}
+            </div>
+            <form class="le-add" data-addbsig="${k}"><input placeholder="New signature (e.g. Vice Principal)" required><button class="btn sm dark">Add</button></form>
+          </div>`;
+      body.innerHTML = `
+      <div class="grid-2 top">
+        <div class="stack">
+          <div class="card">
+            <div class="le-head"><h3>Breakdown heads</h3></div>
+            <p class="muted">The boxes teachers fill for each month (e.g. Book, Project). Rename them, add new ones, hide or change the order. They show the same way in the form, the prints, the Year Report and Excel.</p>
+            <div class="le" data-bsecs>
+              ${b.sections.map((c, i) => `
+                <div class="le-row bsec-row ${c.show !== false ? "" : "is-hidden"}" data-i="${i}">
+                  <div class="grow stack-xs">
+                    <input value="${esc(c.label)}" data-act="rename" placeholder="Head name">
+                    <input value="${esc(c.hint || "")}" data-hint="${i}" class="sm-in" placeholder="Short help for teachers (optional)">
+                  </div>
+                  <button class="icon" data-act="up">↑</button>
+                  <button class="icon" data-act="down">↓</button>
+                  <button class="icon ${c.show !== false ? "" : "off"}" data-act="hide" title="${c.show !== false ? "Hide" : "Show"}">${c.show !== false ? "👁" : "🚫"}</button>
+                  ${c.builtin ? `<span class="icon ph"></span>` : `<button class="icon danger-t" data-act="del">✕</button>`}
+                </div>`).join("")}
+            </div>
+            <form class="le-add" data-addbsec><input placeholder="New head (e.g. Worksheet, Test, Activity)" required><button class="btn sm dark">Add</button></form>
+            <p class="hint">Hiding a head does not delete what teachers already wrote; showing it again brings it back. Book and Project can be renamed or hidden but not deleted.</p>
+          </div>
+          <div class="card stack">
+            <h3>Print titles</h3>
+            <label>Monthly print title<input data-bk2="monthTitle" value="${esc(b.monthTitle || "")}"></label>
+            <label>Year Report print title<input data-bk2="yearTitle" value="${esc(b.yearTitle || "")}"></label>
+          </div>
+        </div>
+        <div class="stack">
+          ${sigBlock("monthSignatures", "Monthly print signatures")}
+          ${sigBlock("yearSignatures", "Year Report signatures")}
+        </div>
+      </div>`;
+      return bindTab(t);
+    }
     if (t === "worksheet") {
       const w = s.worksheet = s.worksheet || { showDate: false, showRoll: false, defaultLayout: "landscape" };
       body.innerHTML = `
@@ -1371,10 +1423,10 @@ function renderSettings() {
         const a = b.dataset.act;
         if (a === "up" && i > 0) [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
         else if (a === "down" && i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
-        else if (a === "hide") arr[i][hideKey] = !arr[i][hideKey];
+        else if (a === "hide") arr[i][hideKey] = hideKey === "show" ? arr[i][hideKey] === false : !arr[i][hideKey];
         else if (a === "del") {
           if (!(await confirmBox("Delete?", `"${esc(arr[i][labelKey])}" will be removed from the list.`, "Delete", true))) return;
-          removed.push({ list: container.dataset.list || (container.hasAttribute("data-cols") ? "columns" : container.hasAttribute("data-sigs") ? "signatures" : container.hasAttribute("data-msecs") ? "module sections" : container.hasAttribute("data-msigs") ? "module signatures" : "list"), item: arr[i] });
+          removed.push({ list: container.dataset.list || (container.hasAttribute("data-cols") ? "columns" : container.hasAttribute("data-sigs") ? "signatures" : container.hasAttribute("data-msecs") ? "module sections" : container.hasAttribute("data-msigs") ? "module signatures" : container.hasAttribute("data-bsecs") ? "breakdown heads" : container.hasAttribute("data-bsig") ? "breakdown signatures" : "list"), item: arr[i] });
           arr.splice(i, 1);
         } else return;
         markUnsaved(); draw(t);
@@ -1420,6 +1472,25 @@ function renderSettings() {
         s.moduleSections.push({ key: "x" + Date.now().toString(36), label: v, type: "rich", show: true, builtin: false });
         markUnsaved(); draw(t);
       };
+    }
+    const bsc = $("[data-bsecs]", body);
+    if (bsc) {
+      rowOps(s.breakdown.sections, bsc, "label", "show");
+      $$("[data-hint]", body).forEach(el => el.addEventListener("input", () => { s.breakdown.sections[+el.dataset.hint].hint = el.value; markUnsaved(); }));
+      $("[data-addbsec]").onsubmit = e => {
+        e.preventDefault();
+        const v = e.target.querySelector("input").value.trim(); if (!v) return;
+        if (s.breakdown.sections.some(x => x.label.toLowerCase() === v.toLowerCase())) return toast("This head already exists", "err");
+        s.breakdown.sections.push({ key: "x" + Date.now().toString(36), label: v, hint: "", show: true, builtin: false });
+        markUnsaved(); draw(t);
+      };
+      $$("[data-bk2]", body).forEach(el => el.addEventListener("input", () => { s.breakdown[el.dataset.bk2] = el.value; markUnsaved(); }));
+      $$("[data-bsig]", body).forEach(c => rowOps(s.breakdown[c.dataset.bsig], c, "label", "show"));
+      $$("[data-addbsig]", body).forEach(f => f.onsubmit = e => {
+        e.preventDefault();
+        const v = f.querySelector("input").value.trim(); if (!v) return;
+        s.breakdown[f.dataset.addbsig].push({ label: v, show: true }); markUnsaved(); draw(t);
+      });
     }
     const msg = $("[data-msigs]", body);
     if (msg) {

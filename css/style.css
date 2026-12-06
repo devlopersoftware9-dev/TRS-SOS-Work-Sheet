@@ -704,3 +704,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .bdoc.land .b-sigs { margin-top: 9mm; }
 .bdoc.land .b-stamp { margin-top: 3mm; }
 .bdoc.land .b-sp.sm { height: 8mm; }
+.stack-xs { display: flex; flex-direction: column; gap: .3rem; }
+.bsec-row { align-items: flex-start; }
+.bsec-row .sm-in { font-size: .85rem; padding: .35rem .6rem; color: #4a5468; }
+.bd-ic { width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #14284b; color: #fff; display: grid; place-items: center; font-size: .85rem !important; font-weight: 700; flex: none; }

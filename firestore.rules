@@ -112,7 +112,7 @@ service cloud.firestore {
             && isBdOwner()
             && request.resource.data.status in ['draft', 'submitted']
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['book', 'project', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
+                 .hasOnly(['book', 'project', 'fields', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
 
       allow delete: if perm('deleteWork') && loggedDelete('breakdowns', bdId);
     }
