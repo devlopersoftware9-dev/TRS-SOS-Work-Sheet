@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.20.1";
-import { printedOn } from "./print.js?v=1.20.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.1";
+import * as S from "./store.js?v=1.20.2";
+import { printedOn } from "./print.js?v=1.20.2";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.2";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -274,19 +274,17 @@ export function initBreakdowns(ctx) {
     return { n, f, sub, draft: rows.filter(r => r.d && !["submitted", "locked"].includes(r.d.status)).length, none: n - rows.filter(r => r.d).length };
   }
   function yearHTML(info, rows) {
-    const sm = yearSummary(rows), pct = sm.n ? Math.round(sm.f / sm.n * 100) : 0;
+    // a head nobody filled all year is left out; the others size to their text (like Excel)
+    const used = secs().filter(x => rows.some(r => r.d && bdVal(r.d, x.key).trim()));
+    const cols = used.length ? used : secs();
+    const cell = t => esc(String(t || "").trim()).replace(/\n/g, "<br>");
     return `<div class="bdoc land">${`<table class="b-pg"><thead><tr><td><div class="b-sp sm"></div></td></tr></thead><tfoot><tr><td><div class="b-sp sm"></div></td></tr></tfoot><tbody><tr><td>
       ${header(esc(cfg().yearTitle || "Yearly Breakdown"), [["Session", info.session], ["Class", info.cls], ["Subject", info.subject], ["Teacher", info.teacher]])}
-      <div class="y-sum">
-        <div class="y-bar"><div style="width:${pct}%"></div></div>
-        <span><b>${sm.f}</b> of ${sm.n} months filled</span>
-      </div>
       <table class="y-tbl">
-        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th>${secs().map(x => `<th>${esc(x.label)}</th>`).join("")}</tr></thead>
-        <tbody>${rows.map((r, i) => {
-          return `<tr class="${r.d ? "" : "y-empty"}"><td class="y-n">${i + 1}</td><td class="y-m">${esc(r.month)}</td>
-            ${secs().map(x => `<td>${r.d ? para(bdVal(r.d, x.key)) : `<span class="b-empty">Not filled yet</span>`}</td>`).join("")}</tr>`;
-        }).join("")}</tbody>
+        <thead><tr><th class="y-n">#</th><th class="y-m">Month</th>${cols.map(x => `<th>${esc(x.label)}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map((r, i) => `<tr class="${r.d && filled(r.d) ? "" : "y-empty"}"><td class="y-n">${i + 1}</td><td class="y-m">${esc(r.month)}</td>${
+          r.d && filled(r.d) ? cols.map(x => `<td>${cell(bdVal(r.d, x.key))}</td>`).join("")
+            : `<td colspan="${cols.length}" class="y-nf">Not filled yet</td>`}</tr>`).join("")}</tbody>
       </table>
       ${sigs(sigList("yearSignatures"))}
       <div class="b-stamp">Printed on ${esc(printedOn())}</div>

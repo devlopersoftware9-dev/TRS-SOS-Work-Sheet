@@ -708,3 +708,9 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .bsec-row { align-items: flex-start; }
 .bsec-row .sm-in { font-size: .85rem; padding: .35rem .6rem; color: #4a5468; }
 .bd-ic { width: 1.8rem; height: 1.8rem; border-radius: 50%; background: #14284b; color: #fff; display: grid; place-items: center; font-size: .85rem !important; font-weight: 700; flex: none; }
+/* year print: columns size to their text like Excel */
+.y-tbl { table-layout: auto; }
+.y-tbl td { overflow-wrap: break-word; word-break: normal; }
+.y-tbl .y-n { width: 1%; white-space: nowrap; padding-left: 2mm; padding-right: 2mm; }
+.y-tbl .y-m { width: 1%; white-space: nowrap; padding-right: 4mm; }
+.y-tbl td.y-nf { color: #9aa3b5; font-style: italic; text-align: center; }
