@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.20.2";
-import { APP_VERSION } from "./version.js?v=1.20.2";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.20.2";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.20.2";
-import { initModules } from "./module.js?v=1.20.2";
-import { initWorksheets } from "./ws.js?v=1.20.2";
-import { initBreakdowns } from "./breakdown.js?v=1.20.2";
-import { initVoice } from "./voice.js?v=1.20.2";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.20.2";
+import * as S from "./store.js?v=1.21.0";
+import { APP_VERSION } from "./version.js?v=1.21.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.0";
+import { initModules } from "./module.js?v=1.21.0";
+import { initWorksheets } from "./ws.js?v=1.21.0";
+import { initBreakdowns } from "./breakdown.js?v=1.21.0";
+import { initVoice } from "./voice.js?v=1.21.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -120,6 +120,21 @@ async function assignFlow(coll, id, b) {
       catch (err) { toast(err.message, "err"); }
     };
   });
+}
+
+// Printing waits until the print fonts (and the Urdu font, when there is Urdu) are ready
+{
+  const nativePrint = window.print.bind(window);
+  window.print = async () => {
+    try {
+      const root = document.getElementById("printRoot");
+      const loads = [document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')];
+      if (/[\u0600-\u06FF]/.test(root?.textContent || "")) loads.push(document.fonts.load('400 12px "SOS Print"', "اردو"), document.fonts.load('700 12px "SOS Print"', "اردو"));
+      await Promise.race([Promise.all(loads), new Promise(r => setTimeout(r, 15000))]);
+      await document.fonts.ready;
+    } catch {}
+    nativePrint();
+  };
 }
 
 // ------------------------------------------------------------------ class modules
@@ -842,7 +857,7 @@ function openPreview(b, id) {
       const t = page.querySelector(".p-time"); if (t) t.textContent = "Printed on: " + printedOn();
       $("#printRoot").innerHTML = page.outerHTML;
       document.title = `SOS - ${b.cls} - ${b.subject} - ${b.month} ${b.session}`;
-      setTimeout(() => { window.print(); document.title = "SOS Work Sheet — The Royal School Gojra"; }, 50);
+      setTimeout(async () => { await window.print(); document.title = "SOS Work Sheet — The Royal School Gojra"; }, 50);
     };
     window.addEventListener("resize", scalePreview, { once: true });
   });

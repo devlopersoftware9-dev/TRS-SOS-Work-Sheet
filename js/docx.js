@@ -1,13 +1,18 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.20.2";
-import { sanitize } from "./richtext.js?v=1.20.2";
+import { zip } from "./xlsx.js?v=1.21.0";
+import { sanitize } from "./richtext.js?v=1.21.0";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
 const TEXT_W = PAGE_W - 2 * MAR_LR;                           // 10546 twips
 const EMU_PER_TWIP = 635;
 const BODY_FONT = "Calibri", TITLE_FONT = "Calibri";   // one font everywhere (prints use Carlito = Calibri)
+const URDU_FONT = "Jameel Noori Nastaleeq";             // Urdu text in Word (complex-script font)
+const AR = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const LATIN = /[A-Za-z]/;
+// paragraph direction from its first letter (like the print)
+const firstIsUrdu = xml => { const t = xml.replace(/<[^>]+>/g, ""); for (const ch of t) { if (AR.test(ch)) return true; if (LATIN.test(ch)) return false; } return false; };
 
 const x = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
@@ -16,7 +21,7 @@ const pad = n => String(n).padStart(2, "0");
 // ---------------------------------------------------------------- run / paragraph helpers
 function rPr(o = {}) {
   let p = "";
-  if (o.font) p += `<w:rFonts w:ascii="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/>`;
+  if (o.font) p += `<w:rFonts w:ascii="${o.font}" w:hAnsi="${o.font}" w:cs="${URDU_FONT}"/>`;
   if (o.b) p += "<w:b/><w:bCs/>";
   if (o.i) p += "<w:i/><w:iCs/>";
   if (o.caps) p += "<w:caps/>";
@@ -26,9 +31,10 @@ function rPr(o = {}) {
   if (o.sz) p += `<w:sz w:val="${o.sz}"/><w:szCs w:val="${o.sz}"/>`;
   if (o.u) p += `<w:u w:val="single"/>`;
   if (o.vert) p += `<w:vertAlign w:val="${o.vert}"/>`;
+  if (o.rtl) p += "<w:rtl/>";
   return p ? `<w:rPr>${p}</w:rPr>` : "";
 }
-const run = (text, o) => `<w:r>${rPr(o)}<w:t xml:space="preserve">${x(text)}</w:t></w:r>`;
+const run = (text, o = {}) => `<w:r>${rPr(AR.test(String(text ?? "")) ? { ...o, rtl: true } : o)}<w:t xml:space="preserve">${x(text)}</w:t></w:r>`;
 function para(runs, o = {}) {
   let p = "";
   if (o.keepNext) p += "<w:keepNext/>";
@@ -43,6 +49,7 @@ function para(runs, o = {}) {
   }
   if (o.shd) p += `<w:shd w:val="clear" w:color="auto" w:fill="${o.shd}"/>`;
   if (o.tabs) p += o.tabs;
+  if (firstIsUrdu(runs)) p += "<w:bidi/>";
   p += `<w:spacing w:before="${o.before ?? 0}" w:after="${o.after ?? 100}" w:line="${o.line ?? 264}" w:lineRule="auto"/>`;
   if (o.ind) p += `<w:ind w:left="${o.ind}"${o.hanging ? ` w:hanging="${o.hanging}"` : ""}/>`;
   if (o.jc) p += `<w:jc w:val="${o.jc}"/>`;
@@ -289,7 +296,7 @@ function numberingXml(ctx) {
 const NS = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"`;
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${BODY_FONT}" w:eastAsia="${BODY_FONT}" w:hAnsi="${BODY_FONT}" w:cs="${BODY_FONT}"/><w:color w:val="${INK}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`;
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${BODY_FONT}" w:eastAsia="${BODY_FONT}" w:hAnsi="${BODY_FONT}" w:cs="${URDU_FONT}"/><w:color w:val="${INK}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-GB"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="100" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`;
 
 export async function buildModuleDocx(d, s, getImage) {
   const ctx = new Ctx(getImage);

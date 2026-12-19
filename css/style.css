@@ -4,6 +4,11 @@
 @font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Bold.woff) format("woff"); font-weight: 700; font-style: normal; font-display: block; }
 @font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Italic.woff) format("woff"); font-weight: 400; font-style: italic; font-display: block; }
 @font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-BoldItalic.woff) format("woff"); font-weight: 700; font-style: italic; font-display: block; }
+/* Urdu in every print: Jameel Noori Nastaleeq (used only for Urdu letters; downloaded only when Urdu is printed) */
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: italic; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
 :root {
   --navy: #14284b;
   --navy-2: #1e3a6b;
@@ -714,3 +719,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .y-tbl .y-n { width: 1%; white-space: nowrap; padding-left: 2mm; padding-right: 2mm; }
 .y-tbl .y-m { width: 1%; white-space: nowrap; padding-right: 4mm; }
 .y-tbl td.y-nf { color: #9aa3b5; font-style: italic; text-align: center; }
+
+/* Urdu lines read right-to-left in prints (English lines unchanged) */
+:is(.sheet, .mdoc, .wsdoc, .bdoc) :is(p, li, td, div, h1, h2, h3, h4) { unicode-bidi: plaintext; }
+.y-tbl td:not(.y-n):not(.y-m):not(.y-nf), .b-txt, .p-grid .c-text { text-align: start; }
