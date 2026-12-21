@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.21.0";
-import { APP_VERSION } from "./version.js?v=1.21.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.0";
-import { initModules } from "./module.js?v=1.21.0";
-import { initWorksheets } from "./ws.js?v=1.21.0";
-import { initBreakdowns } from "./breakdown.js?v=1.21.0";
-import { initVoice } from "./voice.js?v=1.21.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.0";
+import * as S from "./store.js?v=1.21.1";
+import { APP_VERSION } from "./version.js?v=1.21.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.1";
+import { initModules } from "./module.js?v=1.21.1";
+import { initWorksheets } from "./ws.js?v=1.21.1";
+import { initBreakdowns } from "./breakdown.js?v=1.21.1";
+import { initVoice } from "./voice.js?v=1.21.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.1";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -798,6 +798,7 @@ function renderList() {
     if (e.target.closest("[data-print]")) return openPreview(b, id);
     if (e.target.closest("[data-assign]")) return assignFlow("sos", id, b);
     if (e.target.closest("[data-del]")) {
+        if (!canDelete()) return;
       if (await confirmBox("Delete SOS?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be permanently deleted. This cannot be undone.`, "Delete", true)) {
         await S.deleteBatch(id); toast("Deleted", "ok");
       }
@@ -1212,7 +1213,7 @@ function renderSettings() {
             <tr><td>Create, edit and print own work</td><td>✓</td><td>—</td><td>✓</td><td>✓</td></tr>
             <tr><td>See everyone's work</td><td>—</td><td>✓</td><td>If ticked</td><td>✓</td></tr>
             <tr><td>Edit other teachers' work</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
-            <tr><td>Delete SOS, modules, worksheets</td><td>Own worksheets</td><td>—</td><td>If ticked</td><td>✓</td></tr>
+            <tr><td>Delete SOS, modules, worksheets</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
             <tr><td>Sessions, classes, subjects, months</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
             <tr><td>Other settings</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
             <tr><td>Add teachers, reset passwords</td><td>—</td><td>—</td><td>If ticked</td><td>✓</td></tr>
@@ -1398,7 +1399,7 @@ function renderSettings() {
       const tr = e.target.closest("tr[data-id]"); if (!tr) return;
       const l = all.find(x => x.id === tr.dataset.id); if (!l) return;
       if (e.target.closest("[data-restore]")) {
-        if (!(await confirmBox("Restore?", `<b>${esc(l.summary || "")}</b> will be put back.`, "Restore"))) return;
+        if (!(await confirmBox("Restore?", `<b>${esc(l.summary || "")}</b> will be put back${l.ownerName ? ` and will show again for <b>${esc(l.ownerName)}</b>` : ""}.`, "Restore"))) return;
         try { await S.restoreFromLog(l); toast("Restored ✓", "ok"); } catch (err) { toast(err.message, "err"); }
       }
       if (e.target.closest("[data-rmlog]")) {

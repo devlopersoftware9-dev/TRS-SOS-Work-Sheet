@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.21.0";
-import { printedOn } from "./print.js?v=1.21.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.0";
+import * as S from "./store.js?v=1.21.1";
+import { printedOn } from "./print.js?v=1.21.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.1";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -231,6 +231,7 @@ export function initBreakdowns(ctx) {
       }
       if (e.target.closest("[data-assign]")) return assignFlow(COLL, id, b);
       if (e.target.closest("[data-del]")) {
+        if (!canDelete()) return;
         if (await confirmBox("Delete breakdown?", `<b>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</b> will be deleted.`, "Delete", true)) {
           try { await S.deleteBatch(id, COLL); toast("Deleted", "ok"); } catch (err) { toast(err.message, "err"); }
         }

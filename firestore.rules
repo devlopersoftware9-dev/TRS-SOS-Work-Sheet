@@ -170,7 +170,7 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['questions', 'title', 'layout', 'teacherName', 'status', 'submittedAt', 'updatedAt', 'updatedBy']));
 
-      allow delete: if (perm('deleteWork') || (isMember() && isWsOwner())) && loggedDelete('worksheets', wsId);
+      allow delete: if perm('deleteWork') && loggedDelete('worksheets', wsId);
 
       match /images/{imgId} {
         function ownsWs() {
