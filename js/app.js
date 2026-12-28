@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.21.1";
-import { APP_VERSION } from "./version.js?v=1.21.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.1";
-import { initModules } from "./module.js?v=1.21.1";
-import { initWorksheets } from "./ws.js?v=1.21.1";
-import { initBreakdowns } from "./breakdown.js?v=1.21.1";
-import { initVoice } from "./voice.js?v=1.21.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.1";
+import * as S from "./store.js?v=1.21.2";
+import { APP_VERSION } from "./version.js?v=1.21.2";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.2";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.2";
+import { initModules } from "./module.js?v=1.21.2";
+import { initWorksheets } from "./ws.js?v=1.21.2";
+import { initBreakdowns } from "./breakdown.js?v=1.21.2";
+import { initVoice } from "./voice.js?v=1.21.2";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.2";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -119,6 +119,39 @@ async function assignFlow(coll, id, b) {
       try { await S.assignDoc(coll, id, to); closeModal(); toast(`Given to ${to.name || S.usernameOf(to)} ✓`, "ok"); }
       catch (err) { toast(err.message, "err"); }
     };
+  });
+}
+
+// ---------------------------------------------------------------- saving less often
+// Typing is saved after a short pause (3–4 s), and at once when leaving a box,
+// switching tab/app or closing. Fewer saves keep the free daily database limit safe.
+function flushAll() {
+  try { flushSave(); } catch {}
+  try { _M && _M.flush(); } catch {}
+  try { _W && _W.flush(); } catch {}
+  try { _B && _B.flush(); } catch {}
+}
+document.addEventListener("focusout", e => { if (e.target.closest && e.target.closest("textarea, input, [contenteditable]")) setTimeout(flushAll, 120); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
+window.addEventListener("pagehide", flushAll);
+
+// Sync status: changes kept on this device until the server confirms them
+{
+  let since = 0, timer = null;
+  const bar = document.createElement("div");
+  bar.id = "syncBar"; bar.hidden = true; document.body.appendChild(bar);
+  const show = (html, cls) => { bar.className = "sync-bar " + cls; bar.innerHTML = html; bar.hidden = false; };
+  S.onSync(({ pending, error }) => {
+    clearTimeout(timer);
+    if (error === "quota") {
+      return show(`<b>Database daily limit reached.</b> Your typing is kept safely on this device and will be sent automatically after 1 PM (Pakistan time). Please keep using this same browser and don't clear its history or data.`, "err");
+    }
+    if (pending > 0) {
+      since = since || Date.now();
+      timer = setTimeout(() => show("⏳ Saved on this device · sending to the server…", "wait"), Math.max(0, 5000 - (Date.now() - since)));
+      return;
+    }
+    since = 0; bar.hidden = true;
   });
 }
 
@@ -599,7 +632,7 @@ function setSaveState(txt, cls = "") {
 function markDirty(path, val) {
   st.dirty[path] = val;
   setSaveState("Saving…", "busy");
-  scheduleSave(900);
+  scheduleSave(3000);
 }
 function scheduleSave(ms) {
   clearTimeout(st.saveTimer);

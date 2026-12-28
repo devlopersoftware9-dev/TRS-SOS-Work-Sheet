@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.21.1";
-import { printedOn } from "./print.js?v=1.21.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.1";
+import * as S from "./store.js?v=1.21.2";
+import { printedOn } from "./print.js?v=1.21.2";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.2";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -38,7 +38,7 @@ export function initBreakdowns(ctx) {
     } finally { bd.saving = false; }
   }
   const setSaveState = t => { const el = $("#bdSave"); if (el) el.textContent = t; };
-  const schedule = () => { setSaveState("Typing…"); clearTimeout(bd.timer); bd.timer = setTimeout(flush, 900); };
+  const schedule = () => { setSaveState("Typing…"); clearTimeout(bd.timer); bd.timer = setTimeout(flush, 3000); };
 
   // ================================================================ the form
   // sel: { session, cls, subject, month } to open an existing breakdown

@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.21.1";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.21.2";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -86,6 +86,23 @@ export async function init() {
 }
 export const getMode = () => mode;
 export const getUser = () => currentUser;
+
+// ---------------------------------------------------------------- sync status
+// pending = changes kept on this device that the server has not confirmed yet
+let pending = 0;
+const syncListeners = new Set();
+let lastError = null;
+const emitSync = () => syncListeners.forEach(f => { try { f({ pending, error: lastError }); } catch {} });
+export function onSync(f) { syncListeners.add(f); f({ pending, error: lastError }); return () => syncListeners.delete(f); }
+export function noteError(e) {
+  if (e && (e.code === "resource-exhausted" || /quota/i.test(e.message || ""))) { lastError = "quota"; emitSync(); }
+}
+function track(p) {
+  pending++; emitSync();
+  p.then(() => { lastError = null; }, e => { noteError(e); })
+    .finally(() => { pending = Math.max(0, pending - 1); emitSync(); });
+  return p;
+}
 
 // On sign-in: work that was assigned to this login (by the Super Admin) becomes
 // fully theirs, and the login's id is remembered for future assignments.
@@ -241,7 +258,12 @@ export function watchBatch(id, cb, coll) {
 
 // Creates the document if it doesn't exist. Returns "ok", or "taken" when it
 // already belongs to another teacher (teachers can't open it).
+const QUOTA_MSG = "The database's free daily limit has been used up. New forms can be made again after 1 PM (Pakistan time). Work already open keeps saving on this device and is sent automatically later.";
 export async function ensureBatch(id, meta, coll) {
+  try { return await ensureBatch0(id, meta, coll); }
+  catch (e) { noteError(e); if (lastError === "quota") throw new Error(QUOTA_MSG); throw e; }
+}
+async function ensureBatch0(id, meta, coll) {
   coll = coll0(coll);
   const owner = {
     createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
@@ -286,9 +308,13 @@ export async function updateBatch(id, changes, coll) {
     const { F, db } = fb;
     const ch = {};
     for (const [k, v] of Object.entries(changes)) ch[k] = v === DELETE ? F.deleteField() : v;
-    return F.updateDoc(F.doc(db, coll, id), {
+    const p = track(F.updateDoc(F.doc(db, coll, id), {
       ...ch, updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || ""
-    });
+    }));
+    // The change is kept on this device straight away (offline cache) and sent to
+    // the server in the background. Don't keep the editor waiting for the server:
+    // when the internet is slow or the daily limit is reached it would wait forever.
+    return Promise.race([p, new Promise(r => setTimeout(r, 1500))]);
   }
   const d = ldb();
   const b = lcoll(d, coll)[id]; if (!b) throw new Error("Document not found");

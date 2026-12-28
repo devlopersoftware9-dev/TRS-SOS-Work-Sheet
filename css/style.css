@@ -723,3 +723,7 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 /* Urdu lines read right-to-left in prints (English lines unchanged) */
 :is(.sheet, .mdoc, .wsdoc, .bdoc) :is(p, li, td, div, h1, h2, h3, h4) { unicode-bidi: plaintext; }
 .y-tbl td:not(.y-n):not(.y-m):not(.y-nf), .b-txt, .p-grid .c-text { text-align: start; }
+.sync-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 900; max-width: min(680px, calc(100vw - 24px)); padding: .6rem 1rem; border-radius: 12px; font-size: .9rem; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.sync-bar.wait { background: #fff7e0; color: #6b4b00; border: 1px solid #f1d58a; }
+.sync-bar.err { background: #fde8e8; color: #8a1c1c; border: 1px solid #f2b8b8; }
+@media print { .sync-bar { display: none !important; } }
