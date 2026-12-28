@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.21.2";
-import { printedOn } from "./print.js?v=1.21.2";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.2";
+import * as S from "./store.js?v=1.22.0";
+import { printedOn } from "./print.js?v=1.22.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.22.0";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -24,13 +24,14 @@ export function initBreakdowns(ctx) {
   }
   const hasUnsaved = () => Object.keys(bd.dirty).length > 0 || bd.saving;
   async function flush() {
-    clearTimeout(bd.timer);
+    clearTimeout(bd.timer); bd.timer = null;
     if (!bd.id || !Object.keys(bd.dirty).length) return;
     const id = bd.id, ready = bd.ready, ch = bd.dirty;
     bd.dirty = {}; bd.saving = true; setSaveState("Saving…");
     try {
       if (ready && !(await ready)) { if (bd.id === id) bd.dirty = { ...ch, ...bd.dirty }; return; }   // wait until it exists
       await S.updateBatch(id, ch, COLL);
+      S.draftClear(COLL, id, Object.keys(ch).filter(k => !(bd.id === id && k in bd.dirty)));
       if (bd.id === id) setSaveState("Saved ✓");
     } catch (e) {
       if (bd.id === id) { bd.dirty = { ...ch, ...bd.dirty }; setSaveState("Not saved"); }
@@ -38,7 +39,12 @@ export function initBreakdowns(ctx) {
     } finally { bd.saving = false; }
   }
   const setSaveState = t => { const el = $("#bdSave"); if (el) el.textContent = t; };
-  const schedule = () => { setSaveState("Typing…"); clearTimeout(bd.timer); bd.timer = setTimeout(flush, 3000); };
+  // typing is kept on this device at once; sent to the database on leaving or at most once a minute
+  const schedule = () => {
+    setSaveState("Saved on this device");
+    clearTimeout(bd.dtimer); bd.dtimer = setTimeout(() => S.draftSave(COLL, bd.id, bd.dirty), 800);
+    if (!bd.timer) bd.timer = setTimeout(flush, 60000);
+  };
 
   // ================================================================ the form
   // sel: { session, cls, subject, month } to open an existing breakdown

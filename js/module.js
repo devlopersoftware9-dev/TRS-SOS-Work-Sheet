@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.21.2";
-import { createEditor, sanitize } from "./richtext.js?v=1.21.2";
+import * as S from "./store.js?v=1.22.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.22.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -296,7 +296,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.21.2").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.22.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -393,9 +393,19 @@ export function initModules(ctx) {
 
   // ---- saving
   function setSave(t, c = "") { const e = $("#mSave"); if (e) { e.textContent = t; e.className = "save-state " + c; } }
-  function markDirty(path, val) { ms.dirty[path] = val; setSave("Saving…", "busy"); clearTimeout(ms.timer); ms.timer = setTimeout(flush, 4000); }
+  // typing is kept on this device at once; sent to the database on leaving or at most once a minute
+  function draftNow() {
+    const ch = {};
+    for (const [k, v] of Object.entries(ms.dirty)) { try { ch[k] = typeof v === "function" ? v() : v; } catch {} }
+    S.draftSave(COLL, ms.id, ch);
+  }
+  function markDirty(path, val) {
+    ms.dirty[path] = val; setSave("Saved on this device", "busy");
+    clearTimeout(ms.dtimer); ms.dtimer = setTimeout(draftNow, 1500);
+    if (!ms.timer) ms.timer = setTimeout(flush, 60000);
+  }
   async function flush() {
-    clearTimeout(ms.timer);
+    clearTimeout(ms.timer); ms.timer = null;
     if (!ms.id || !Object.keys(ms.dirty).length) return;
     if (ms.saving) { await new Promise(r => setTimeout(r, 250)); return flush(); }
     if (Object.values(ms.editors).some(ed => ed.busy())) { ms.timer = setTimeout(flush, 800); return; }
@@ -407,6 +417,7 @@ export function initModules(ctx) {
     ms.saving = true;
     try {
       await S.updateBatch(ms.id, changes, COLL);
+      S.draftClear(COLL, ms.id, Object.keys(changes).filter(k => !(k in ms.dirty)));
       // keep local copy in step so re-renders use the latest text
       for (const [k, v] of Object.entries(changes)) {
         const p = k.split("."); let o = ms.doc;
@@ -419,7 +430,7 @@ export function initModules(ctx) {
       ms.dirty = { ...snap, ...ms.dirty };
       setSave("Save failed, retrying", "err");
       toast(e.code === "permission-denied" ? "You don't have permission to change this module" : "Couldn't save. Retrying…", "err");
-      if (e.code !== "permission-denied") ms.timer = setTimeout(flush, 3000); else ms.dirty = {};
+      if (e.code !== "permission-denied") ms.timer = setTimeout(flush, 30000); else ms.dirty = {};
     } finally { ms.saving = false; }
   }
 
@@ -536,7 +547,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.21.2");
+      const { buildModuleDocx } = await import("./docx.js?v=1.22.0");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

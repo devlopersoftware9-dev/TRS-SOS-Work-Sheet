@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.21.2";
-import { createEditor, sanitize } from "./richtext.js?v=1.21.2";
+import * as S from "./store.js?v=1.22.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.22.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -321,7 +321,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.21.2").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.22.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -430,9 +430,23 @@ export function initWorksheets(ctx) {
   }
 
   function setSave(t, c = "") { const e = $("#wSave"); if (e) { e.textContent = t; e.className = "save-state " + c; } }
-  function schedule() { setSave("Saving…", "busy"); clearTimeout(ws.timer); ws.timer = setTimeout(flush, 4000); }
+  // typing is kept on this device at once; sent to the database on leaving or at most once a minute
+  function draftNow() {
+    const ch = { ...ws.top };
+    for (const qid of ws.dirty) {
+      const q = ws.doc?.questions?.[qid]; if (!q) continue;
+      try { if (ws.editors[qid]) q.content = ws.editors[qid].getHTML(); } catch {}
+      ch[`questions.${qid}`] = JSON.parse(JSON.stringify(q));
+    }
+    S.draftSave(COLL, ws.id, ch);
+  }
+  function schedule() {
+    setSave("Saved on this device", "busy");
+    clearTimeout(ws.dtimer); ws.dtimer = setTimeout(draftNow, 1500);
+    if (!ws.timer) ws.timer = setTimeout(flush, 60000);
+  }
   async function flush() {
-    clearTimeout(ws.timer);
+    clearTimeout(ws.timer); ws.timer = null;
     if (!ws.id || (!ws.dirty.size && !Object.keys(ws.top).length)) return;
     if (ws.saving) { await new Promise(r => setTimeout(r, 250)); return flush(); }
     if (Object.values(ws.editors).some(e => e.busy())) { ws.timer = setTimeout(flush, 800); return; }
@@ -447,13 +461,14 @@ export function initWorksheets(ctx) {
     ws.saving = true;
     try {
       await S.updateBatch(ws.id, ch, COLL);
+      if (!ws.dirty.size && !Object.keys(ws.top).length) S.draftClear(COLL, ws.id);
       if (!hasUnsaved() || (!ws.dirty.size && !Object.keys(ws.top).length)) setSave(navigator.onLine ? "All changes saved ✓" : "Saved offline, will sync", "ok");
     } catch (e) {
       console.error(e);
       ids.forEach(i => ws.dirty.add(i)); ws.top = { ...top, ...ws.top };
       setSave("Save failed, retrying", "err");
       toast(e.code === "permission-denied" ? "You don't have permission to change this worksheet" : "Couldn't save. Retrying…", "err");
-      if (e.code !== "permission-denied") ws.timer = setTimeout(flush, 3000); else { ws.dirty = new Set(); ws.top = {}; }
+      if (e.code !== "permission-denied") ws.timer = setTimeout(flush, 30000); else { ws.dirty = new Set(); ws.top = {}; }
     } finally { ws.saving = false; }
   }
 
@@ -557,7 +572,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.21.2");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.22.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

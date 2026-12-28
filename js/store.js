@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.21.2";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.22.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -243,8 +243,54 @@ export const DELETE = { __delete: true };
 const coll0 = c => c || "sos";
 const lcoll = (d, c) => (d[c] = d[c] || {});
 
+// ---------------------------------------------------------------- local drafts
+// While a teacher types, her changes are kept on this device at once (no database
+// cost). They go to the database when she leaves the form, switches away, prints,
+// submits, or at most once a minute. If the page closes first, the draft is sent
+// the next time the form is opened on this device.
+const DKEY = (c, id) => `sos_draft_${c}__${id}`;
+export function draftSave(coll, id, changes) {
+  if (!id || !changes || !Object.keys(changes).length) return;
+  try {
+    const k = DKEY(coll0(coll), id), old = JSON.parse(localStorage.getItem(k) || "{}");
+    localStorage.setItem(k, JSON.stringify({ ...old, ...changes }));
+  } catch (e) { console.warn("draft", e); }
+}
+export function draftClear(coll, id, keys) {
+  if (!id) return;
+  try {
+    const k = DKEY(coll0(coll), id);
+    if (!keys) return localStorage.removeItem(k);
+    const old = JSON.parse(localStorage.getItem(k) || "{}");
+    keys.forEach(x => delete old[x]);
+    Object.keys(old).length ? localStorage.setItem(k, JSON.stringify(old)) : localStorage.removeItem(k);
+  } catch {}
+}
+// Unsent typing from last time (read now, sent a moment later)
+function draftRestore(coll, id) {
+  let dr = null;
+  try { dr = JSON.parse(localStorage.getItem(DKEY(coll, id)) || "null"); } catch {}
+  if (!dr || !Object.keys(dr).length) return;
+  setTimeout(() => {
+    // clear only what is still the same (newer typing keeps its own draft)
+    const done = () => {
+      try {
+        const k = DKEY(coll, id), now = JSON.parse(localStorage.getItem(k) || "{}");
+        for (const [x, v] of Object.entries(dr)) if (JSON.stringify(now[x]) === JSON.stringify(v)) delete now[x];
+        Object.keys(now).length ? localStorage.setItem(k, JSON.stringify(now)) : localStorage.removeItem(k);
+      } catch {}
+    };
+    if (mode === "firebase") {
+      const { F, db } = fb;
+      track(F.updateDoc(F.doc(db, coll, id), { ...dr, updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || "" }))
+        .then(done, e => { if (e.code === "permission-denied") done(); });
+    } else { updateBatch(id, dr, coll).then(done, () => {}); }
+  }, 1500);
+}
+
 export function watchBatch(id, cb, coll) {
   coll = coll0(coll);
+  draftRestore(coll, id);   // unsent typing from last time
   if (mode === "firebase") {
     const { F, db } = fb;
     return F.onSnapshot(F.doc(db, coll, id), { includeMetadataChanges: false }, snap => {

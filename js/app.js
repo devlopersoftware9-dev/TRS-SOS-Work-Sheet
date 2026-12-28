@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.21.2";
-import { APP_VERSION } from "./version.js?v=1.21.2";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.21.2";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.21.2";
-import { initModules } from "./module.js?v=1.21.2";
-import { initWorksheets } from "./ws.js?v=1.21.2";
-import { initBreakdowns } from "./breakdown.js?v=1.21.2";
-import { initVoice } from "./voice.js?v=1.21.2";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.21.2";
+import * as S from "./store.js?v=1.22.0";
+import { APP_VERSION } from "./version.js?v=1.22.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.22.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.22.0";
+import { initModules } from "./module.js?v=1.22.0";
+import { initWorksheets } from "./ws.js?v=1.22.0";
+import { initBreakdowns } from "./breakdown.js?v=1.22.0";
+import { initVoice } from "./voice.js?v=1.22.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.22.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -123,15 +123,14 @@ async function assignFlow(coll, id, b) {
 }
 
 // ---------------------------------------------------------------- saving less often
-// Typing is saved after a short pause (3–4 s), and at once when leaving a box,
-// switching tab/app or closing. Fewer saves keep the free daily database limit safe.
+// Typing is kept on this device at once; it goes to the database when leaving the
+// form, switching tab/app, closing, printing or submitting, or at most once a minute.
 function flushAll() {
   try { flushSave(); } catch {}
   try { _M && _M.flush(); } catch {}
   try { _W && _W.flush(); } catch {}
   try { _B && _B.flush(); } catch {}
 }
-document.addEventListener("focusout", e => { if (e.target.closest && e.target.closest("textarea, input, [contenteditable]")) setTimeout(flushAll, 120); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAll(); });
 window.addEventListener("pagehide", flushAll);
 
@@ -326,6 +325,10 @@ window.addEventListener("beforeunload", e => {
 });
 
 function go(view) {
+  // leaving a form: send its changes to the database now
+  if (view !== "editor" && st.batchId && Object.keys(st.dirty || {}).length) flushSave();
+  if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.flush();
+  if (_W && view !== st.view && ["wnew", "wlist", "weditor"].includes(st.view)) _W.flush();
   if (view !== "editor") {
     if (st.unsubBatch) { st.unsubBatch(); st.unsubBatch = null; }
     st.batch = null; st.batchId = null;
@@ -605,7 +608,6 @@ function bindEditor() {
       refreshUnitState(el.closest(".unit"));
     }
   });
-  v.addEventListener("focusout", e => { if (e.target.matches("textarea,input")) scheduleSave(150); });
   $$("textarea", v).forEach(autoGrow);
 
   $("#backBtn").onclick = async () => { await flushSave(); go("list"); };
@@ -631,15 +633,17 @@ function setSaveState(txt, cls = "") {
 }
 function markDirty(path, val) {
   st.dirty[path] = val;
-  setSaveState("Saving…", "busy");
-  scheduleSave(3000);
+  setSaveState("Saved on this device", "busy");
+  clearTimeout(st.draftTimer);
+  st.draftTimer = setTimeout(() => S.draftSave("sos", st.batchId, st.dirty), 800);
+  if (!st.saveTimer) st.saveTimer = setTimeout(flushSave, 60000);   // at most once a minute while typing
 }
 function scheduleSave(ms) {
   clearTimeout(st.saveTimer);
   st.saveTimer = setTimeout(flushSave, ms);
 }
 async function flushSave() {
-  clearTimeout(st.saveTimer);
+  clearTimeout(st.saveTimer); st.saveTimer = null;
   if (!st.batchId || !Object.keys(st.dirty).length) return;
   if (st.saving) { await new Promise(r => setTimeout(r, 200)); return flushSave(); }
   const changes = { ...st.dirty };
@@ -647,12 +651,13 @@ async function flushSave() {
   try {
     await S.updateBatch(st.batchId, changes);
     for (const [k, v] of Object.entries(changes)) if (st.dirty[k] === v) delete st.dirty[k];
+    S.draftClear("sos", st.batchId, Object.keys(changes).filter(k => !(k in st.dirty)));
     if (!Object.keys(st.dirty).length) setSaveState(navigator.onLine ? "All changes saved ✓" : "Saved offline — will sync", "ok");
   } catch (e) {
     console.error(e);
     setSaveState("Save failed — retrying", "err");
     toast(e.code === "permission-denied" ? "You don't have permission to change this SOS" : "Couldn't save. Retrying…", "err");
-    if (e.code !== "permission-denied") setTimeout(flushSave, 3000);
+    if (e.code !== "permission-denied") setTimeout(flushSave, 30000);
     else st.dirty = {};
   } finally { st.saving = false; }
 }
