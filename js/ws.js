@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.22.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.22.0";
+import * as S from "./store.js?v=1.23.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.23.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -71,7 +71,7 @@ export function initWorksheets(ctx) {
             <label><span>Subject <span class="req">*</span></span><select name="subject" required>${opt(visible(s.subjects), "", "Select subject")}</select></label>
           </div>
           <label><span>Chapter / title <span class="req">*</span></span><input name="title" required placeholder="e.g. Ch#7 Solutions and mixtures"></label>
-          <p class="hint">Worksheets print on <b>A5 portrait</b> paper.</p>
+          <p class="hint">Worksheets print as A5 pages: two pages side by side on A4 landscape, or on A5 paper.</p>
           <button class="btn primary block lg" type="submit">Create Worksheet →</button>
         </form>
         <div class="card soft tips">
@@ -80,7 +80,7 @@ export function initWorksheets(ctx) {
             <li>Add questions one by one: MCQs, fill in the blanks, true/false, match the columns, answers with lines, or a picture question.</li>
             <li>Marks add up automatically into <b>Total Marks</b>.</li>
             <li>You can type the right answers too, then print an <b>answer key</b> for checking.</li>
-            <li>Print on A5 paper, or download it as a Word file.</li>
+            <li>Print on A4 landscape (2 pages per sheet) or A5, or download it as a Word file.</li>
           </ol>
         </div>
       </div>
@@ -293,13 +293,14 @@ export function initWorksheets(ctx) {
         </div>
         <div class="grid-2 ws-meta">
           <label>Chapter / title<input id="wTitle" value="${esc(d.title || "")}" ${ed ? "" : "disabled"}></label>
-          <div class="submit-info muted">Prints on A5 portrait paper.</div>
+          <div class="submit-info muted">Prints as A5 pages (2 per A4 landscape sheet).</div>
         </div>
         <div class="chips"><span class="chip"><b>Class</b> ${esc(d.cls)}</span><span class="chip"><b>Subject</b> ${esc(d.subject)}</span><span class="chip"><b>Month</b> ${esc(d.month)}</span><span class="chip total-chip"><b>Total Marks</b> <span id="wTotal">${totalMarks(d)}</span></span></div>
         ${!ed ? `<div class="notice">You can view and print this worksheet, but only its teacher or the Admin can edit it.</div>` : ""}
       </div>
       <div class="weeks" id="qList">${qs.length ? qs.map((q, i) => qCard(q, i, ed, openSet.has(q.id))).join("") : `<div class="empty card">No questions yet.${ed ? " Click <b>＋ Add question</b> to start." : ""}</div>`}</div>
-      ${ed ? `<button class="btn ghost block lg add-lesson" id="addQ">＋ Add question</button>` : ""}
+      ${ed ? `<button class="btn ghost block lg add-lesson" id="addQ">＋ Add question</button>
+      <div class="row gap wrap imp-row"><button class="btn ghost" id="impXl" type="button">📥 Import questions from Excel</button><button class="btn ghost sm" id="impTpl" type="button">⬇ Excel template</button></div>` : ""}
       <div class="card submit-card"><div class="grid-2">
         <label>Teacher Name<input id="wTeacher" value="${esc(ws.top.teacherName ?? d.teacherName ?? "")}" ${ed && (isAdmin() || !st.user.name) ? "" : "readonly"} ${ed ? "" : "disabled"}></label>
         <div class="submit-info muted">${d.submittedAt ? `Last submitted on ${new Date(S.tsToMs(d.submittedAt)).toLocaleString("en-GB")}` : "When you're done, click Submit. You can still edit and print it any time."}</div>
@@ -321,7 +322,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.22.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.23.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -396,7 +397,59 @@ export function initWorksheets(ctx) {
     v.addEventListener("input", onField);
     v.addEventListener("change", e => { if (e.target.tagName === "SELECT") onField(e); });
     $("#addQ").onclick = pickType;
+    if ($("#impXl")) { $("#impXl").onclick = importExcel; $("#impTpl").onclick = downloadTemplate; }
     $("#wSubmit").onclick = submit;
+  }
+
+  // ---------------------------------------------------------------- Excel import
+  async function downloadTemplate() {
+    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.23.0");
+    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.23.0");
+    const rows = [TEMPLATE_HEAD,
+      [1, "MCQ", "Choose the correct answer.", "1 rupee = ____ paise", "10", "100", "80", "", "B", 1, ""],
+      [1, "MCQ", "", "The national currency of Pakistan is ____.", "Riyal", "Rupee", "Pound", "", "B", 1, ""],
+      [2, "Blanks", "Fill in the blanks.", "July is the ____ month of the year.", "", "", "", "", "seventh", 1, ""],
+      [3, "TF", "Write T for true and F for false.", "The sun rises in the west.", "", "", "", "", "F", 1, ""],
+      [4, "Match", "Match column A with column B.", "Cat", "Kitten", "", "", "", "", 1, ""],
+      [4, "Match", "", "Dog", "Puppy", "", "", "", "", 1, ""],
+      [5, "Short", "Answer the following questions.", "What is a calendar?", "", "", "", "", "", 2, 3],
+      [6, "Text", "Read the passage.", "Write the passage here…", "", "", "", "", "", 0, ""]];
+    downloadBlob(buildXlsx([{ name: "Worksheet", rows, widths: [5, 9, 30, 44, 14, 14, 14, 14, 10, 7, 7] }]), "Worksheet template.xlsx");
+    toast("Template downloaded. Fill it in and use Import.", "ok");
+  }
+  function importExcel() {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return;
+      if (!/\.xlsx$/i.test(f.name)) return toast("Please choose an Excel .xlsx file (Save As → Excel Workbook).", "err");
+      let res;
+      try {
+        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.23.0"), import("./wsimport.js?v=1.23.0")]);
+        res = parseImport(await readXlsx(f), st.settings);
+      } catch (e) { console.error(e); return toast("Couldn't read this file: " + e.message, "err"); }
+      if (!res.questions.length) return toast("No questions found. Start each question with \"Q # 1\", or use the Excel template.", "err");
+      const marksOf = q => QTYPES[q.type]?.each ? (q.items || []).length * (q.marksEach || 0) : q.type === "short" ? (q.items || []).reduce((a, x) => a + (+x.marks || 0), 0) : (+q.marks || 0);
+      const useTitle = res.meta.title && !String(ws.doc.title || "").trim();
+      modal(`<h3>Import from Excel</h3>
+        <p class="muted">${esc(f.name)}: found <b>${res.questions.length}</b> question${res.questions.length === 1 ? "" : "s"}. They will be added after the questions already in this worksheet. You can change anything afterwards.</p>
+        <div class="imp-list">${res.questions.map((q, i) => `<div class="imp-q"><b>Q#${qSorted(ws.doc).length + i + 1}</b> <span class="tag">${esc(QTYPES[q.type]?.label || q.type)}</span> ${esc(q.title || "")}
+          <div class="muted sm">${q.items ? `${q.items.length} item${q.items.length === 1 ? "" : "s"} · ` : ""}${marksOf(q)} marks${q.type === "mcq" ? " · tick the right answers later for the answer key" : ""}${q.type === "picture" ? " · add the picture yourself (pictures in Excel are not copied)" : ""}</div></div>`).join("")}</div>
+        ${useTitle ? `<label class="tgl"><input type="checkbox" id="impTitle" checked> Use "${esc(res.meta.title)}" as the chapter / title</label>` : ""}
+        <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Add ${res.questions.length} question${res.questions.length === 1 ? "" : "s"}</button></div>`, c => {
+        c.querySelector("[data-x]").onclick = closeModal;
+        c.querySelector("[data-ok]").onclick = async () => {
+          await flush();
+          const qs = qSorted(ws.doc); let order = (qs[qs.length - 1]?.order || 0);
+          const ch = {}, base = Date.now();
+          res.questions.forEach((q, i) => { const { _note, ...clean } = q; ch[`questions.q${(base + i).toString(36)}`] = { ...clean, order: ++order }; });
+          if (useTitle && c.querySelector("#impTitle")?.checked) ch.title = res.meta.title;
+          try { await S.updateBatch(ws.id, ch, COLL); closeModal(); toast(`${res.questions.length} question${res.questions.length === 1 ? "" : "s"} added ✓`, "ok"); }
+          catch (e) { toast("Couldn't add: " + e.message, "err"); }
+        };
+      });
+    };
+    inp.click();
   }
 
   function pickType() {
@@ -485,29 +538,53 @@ export function initWorksheets(ctx) {
   }
 
   // ================================================================ print
+  // Pages are A5 (half of A4). By default two pages are printed side by side on
+  // A4 landscape (page 1 | page 2), with a wider margin in the middle for binding.
+  const LAYOUTS = {
+    book: { label: "A4 landscape · 2 pages per sheet (book)", land: true },
+    copies: { label: "A4 landscape · 2 copies per sheet", land: true },
+    a5: { label: "A5 paper · 1 page per sheet", land: false }
+  };
   async function printWorksheet(d, id) {
     if (!d) return;
-    modal(`<div class="pv-head"><h3>Print Preview <span class="muted">· A5 portrait</span></h3>
+    let layout = localStorage.getItem("ws_layout") || "book";
+    if (!LAYOUTS[layout]) layout = "book";
+    modal(`<div class="pv-head"><h3>Print Preview</h3>
       <div class="pv-actions">
+        <select id="wpLay" title="Paper and layout">${Object.entries(LAYOUTS).map(([k, v]) => `<option value="${k}" ${k === layout ? "selected" : ""}>${v.label}</option>`).join("")}</select>
         <label class="tgl" title="Shows the correct answers, for checking"><input type="checkbox" id="wpKey"> Answer key</label>
         <button class="btn ghost" data-x>Close</button>
         <button class="btn primary" id="wpPrint" disabled>🖨 Print / Save PDF</button>
       </div></div>
-      <p class="hint" style="margin:0 0 .6rem">In the print window choose paper size <b>A5</b>.</p>
+      <p class="hint" id="wpHint" style="margin:0 0 .6rem"></p>
       <div class="pv-wrap wpv"><div class="loading">Preparing…</div></div>`, async c => {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
       const build = await buildWorksheetHTML(d, id);
       await new Promise(res => { const im = new Image(); im.onload = im.onerror = res; im.src = "icons/school-logo.jpg"; });   // logo ready before printing
-      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
+      try {
+        const f = [document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')];
+        if (/[\u0600-\u06FF]/.test(JSON.stringify(d.questions || {}) + (d.title || ""))) f.push(document.fonts.load('400 12px "SOS Print"', "اردو"), document.fonts.load('700 12px "SOS Print"', "اردو"));
+        await Promise.all(f);
+      } catch {}
       const wrap = c.querySelector(".wpv"); if (!wrap) return;
-      const draw = () => { wrap.innerHTML = `<div class="wsdoc-screen a5">${build($("#wpKey").checked)}</div>`; };
-      draw(); $("#wpKey").onchange = draw;
+      let html = "";
+      const draw = async () => {
+        layout = $("#wpLay").value; localStorage.setItem("ws_layout", layout);
+        $("#wpHint").innerHTML = LAYOUTS[layout].land ? `In the print window choose paper <b>A4</b> and layout <b>Landscape</b>, margins <b>None</b>.` : `In the print window choose paper size <b>A5</b>.`;
+        const pages = await paginate(build($("#wpKey").checked));
+        html = sheetsHTML(pages, layout);
+        wrap.innerHTML = `<div class="ws-zoom">${html}</div>`;
+        const z = wrap.querySelector(".ws-zoom"), sheetW = LAYOUTS[layout].land ? 1123 : 560;
+        z.style.zoom = Math.min(1, (wrap.clientWidth - 24) / sheetW);
+      };
+      await draw();
+      $("#wpKey").onchange = draw; $("#wpLay").onchange = draw;
       $("#wpPrint").disabled = false;
       $("#wpPrint").onclick = () => {
         const root = $("#printRoot");
         root.className = "wsp";
-        root.innerHTML = build($("#wpKey").checked);
+        root.innerHTML = html;
         document.title = `Worksheet - ${d.cls} - ${d.subject} - ${d.title || ""}`;
         const done = () => { root.className = ""; document.title = "SOS Work Sheet — The Royal School Gojra"; window.removeEventListener("afterprint", done); };
         window.addEventListener("afterprint", done);
@@ -516,6 +593,42 @@ export function initWorksheets(ctx) {
     });
   }
 
+  // Fill A5 pages one block at a time (a question heading stays with its first item)
+  async function paginate(units) {
+    const box = document.createElement("div");
+    box.className = "wsdoc a5 ws-measure";
+    document.body.appendChild(box);
+    try {
+      await Promise.all([...new DOMParser().parseFromString(units.map(u => u.h).join(""), "text/html").images].map(im => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = im.src; })));
+    } catch {}
+    const pages = []; let cur = [];
+    const fits = () => box.scrollHeight <= box.clientHeight + 1;
+    for (const u of units) {
+      box.insertAdjacentHTML("beforeend", u.h);
+      if (fits() || !cur.length) { cur.push(u); continue; }
+      // does not fit: start a new page (bring a heading along with its first item)
+      box.lastElementChild.remove();
+      let carry = [];
+      while (cur.length > 1 && cur[cur.length - 1].kn) { carry.unshift(cur.pop()); }
+      pages.push(cur);
+      cur = [...carry, u];
+      box.innerHTML = cur.map(x => x.h).join("");
+    }
+    if (cur.length) pages.push(cur);
+    box.remove();
+    return pages.map(p => p.map(u => u.h).join(""));
+  }
+  function sheetsHTML(pages, layout) {
+    const n = pages.length;
+    const pg = (h, i, side) => `<div class="ws-pg ${side}"><div class="ws-in wsdoc a5">${h}</div>${n > 1 ? `<div class="ws-pno">Page ${i + 1} of ${n}</div>` : ""}</div>`;
+    const out = [];
+    if (layout === "a5") pages.forEach((h, i) => out.push(`<div class="ws-sheet single">${pg(h, i, "s")}</div>`));
+    else if (layout === "copies") pages.forEach((h, i) => out.push(`<div class="ws-sheet land">${pg(h, i, "l")}${pg(h, i, "r")}</div>`));
+    else for (let i = 0; i < n; i += 2) out.push(`<div class="ws-sheet land">${pg(pages[i], i, "l")}${i + 1 < n ? pg(pages[i + 1], i + 1, "r") : `<div class="ws-pg r"></div>`}</div>`);
+    return out.join("");
+  }
+
+  const isUrdu = t => { for (const ch of String(t || "")) { if (/[\u0600-\u06FF]/.test(ch)) return true; if (/[A-Za-z0-9]/.test(ch)) return false; } return false; };
   async function buildWorksheetHTML(d, id) {
     const s = st.settings, wsSet = s.worksheet || {};
     const qs = qSorted(d);
@@ -523,48 +636,55 @@ export function initWorksheets(ctx) {
     for (const q of qs) if (q.content) {
       const tmp = document.createElement("div"); tmp.innerHTML = sanitize(q.content);
       await Promise.all([...tmp.querySelectorAll("img[data-img]")].map(async im => { const u = await S.getImage(id, im.getAttribute("data-img"), COLL); if (u) im.src = u; else im.remove(); }));
-      rich[q.id] = tmp.innerHTML;
+      // each paragraph / picture is its own block so long passages can go on to the next page
+      rich[q.id] = [...tmp.childNodes].map(n => n.nodeType === 1 ? n.outerHTML : String(n.textContent || "").trim() ? `<p>${esc(n.textContent)}</p>` : "").filter(Boolean);
     }
     const total = totalMarks(d);
     const blanks = t => esc(t).replace(/_{2,}/g, '<span class="w-blank"></span>');
     const lines = n => Array.from({ length: Math.max(0, +n || 0) }, () => `<div class="w-line"></div>`).join("");
     return key => {
-      const body = qs.map((q, qi) => {
-        const m = qMarks(q), items = filledItems(q);
-        let inner = "";
-        if (q.type === "mcq") inner = items.map((it, i) => `<div class="w-it"><div class="w-q"><b>${i + 1}. ${esc(it.q)}</b></div><div class="w-opts">${(it.opts || []).map((o, oi) => `<span class="${key && String(it.ans) === String(oi) ? "w-key" : ""}">${L[oi]}) ${esc(o)}</span>`).join("")}</div></div>`).join("");
-        if (q.type === "blanks") inner = items.map((it, i) => {
-          let t = blanks(it.q || ""); if (!/w-blank/.test(t)) t += ' <span class="w-blank"></span>';
-          if (key && it.ans) t = t.replace('<span class="w-blank"></span>', `<span class="w-blank w-key-b">${esc(it.ans)}</span>`);
-          return `<div class="w-it"><span class="w-n">${i + 1}.</span> ${t}</div>`;
-        }).join("");
-        if (q.type === "tf") inner = items.map((it, i) => `<div class="w-it w-tf"><span><span class="w-n">${i + 1}.</span> ${esc(it.q)}</span><span class="w-tfbox">${key && it.ans ? `<b class="w-key">${it.ans}</b>` : "T / F"}</span></div>`).join("");
-        if (q.type === "match") {
-          // Column B is shown jumbled (stable order based on the text) unless printing the key
-          const order = matchOrder(items);
-          const pos = i => String.fromCharCode(97 + order.findIndex(o => o.i === i));
-          inner = `<table class="w-match"><thead><tr><th></th><th>Column A</th><th></th><th>Column B</th>${key ? "<th>Answer</th>" : ""}</tr></thead><tbody>${items.map((it, i) =>
-            `<tr><td>${i + 1}.</td><td>${esc(it.a)}</td><td>${String.fromCharCode(97 + i)})</td><td>${esc(order[i]?.t || "")}</td>${key ? `<td class="w-key">${i + 1} → ${pos(i)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
-          if (!key) inner += `<div class="w-it"><b>Answers:</b> ${items.map((_, i) => `${i + 1} → ____`).join("&nbsp;&nbsp; ")}</div>`;
-          inner = `<div class="w-keep">${inner}</div>`;
-        }
-        if (q.type === "short") inner = items.map((it, i) => `<div class="w-it w-short"><div class="w-qrow"><b>${i + 1}. ${esc(it.q)}</b>${+it.marks ? `<span class="w-m">/${it.marks}</span>` : ""}</div>${lines(it.lines)}</div>`).join("");
-        if (q.type === "picture") inner = `<div class="m-rich w-rich">${rich[q.id] || ""}</div>${lines(q.lines)}`;
-        if (q.type === "text") inner = `<div class="m-rich w-rich">${rich[q.id] || ""}</div>`;
-        return `<div class="w-qb"><div class="w-qh"><b>Q#${qi + 1}. ${esc(q.title || "")}</b>${m && q.type !== "short" ? `<span class="w-m">/${m}</span>` : ""}</div>${inner}</div>`;
-      }).join("") || `<p class="muted">No questions yet.</p>`;
-      return `<div class="wsdoc a5">
-        <table class="w-frame"><thead><tr><td><div class="w-sp"></div></td></tr></thead><tfoot><tr><td><div class="w-sp"></div></td></tr></tfoot>
-        <tbody><tr><td class="w-cell"><div class="w-cols">
-          <div class="w-head">
+      const units = [];
+      const add = (h, kn = false) => units.push({ h, kn });
+      add(`<div class="w-head">
             <div class="w-hr w-hr1"><span class="w-brand"><img class="w-logo" src="icons/school-logo.jpg" alt=""><b class="w-school">${esc((s.schoolName || "").toUpperCase())}</b></span><span><b>Total Marks</b> <span class="w-tm"></span> /${total}</span></div>
             <div class="w-hr"><span><b>CLASS</b> ${esc(d.cls)}</span><span><b>SUBJECT</b> ${esc(d.subject)}${d.title ? " · " + esc(d.title) : ""}</span></div>
             <div class="w-hr"><span class="w-name"><b>Name</b> <span class="w-dots"></span></span>${wsSet.showRoll ? `<span><b>Roll No.</b> <span class="w-dots s"></span></span>` : ""}${wsSet.showDate ? `<span><b>Date</b> <span class="w-dots s"></span></span>` : ""}</div>
             ${key ? `<div class="w-keyhead">ANSWER KEY</div>` : ""}
-          </div>
-          ${body}
-        </div></td></tr></tbody></table>
-      </div>`;
+          </div>`);
+      if (!qs.length) add(`<p class="muted">No questions yet.</p>`);
+      qs.forEach((q, qi) => {
+        const m = qMarks(q), items = filledItems(q);
+        add(`<div class="w-qh"><b>Q#${qi + 1}. ${esc(q.title || "")}</b>${m && q.type !== "short" ? `<span class="w-m">/${m}</span>` : ""}</div>`, true);
+        if (q.type === "mcq") items.forEach((it, i) => {
+          const opts = (it.opts || []).map((o, oi) => ({ o: String(o ?? "").trim(), oi })).filter(x => x.o);
+          const longest = Math.max(0, ...opts.map(x => x.o.length));
+          // options spread out evenly so a tick on one is never confused with the next
+          const cols = longest <= 14 ? Math.min(4, opts.length || 1) : longest <= 32 ? 2 : 1;
+          const rtl = isUrdu(it.q) || opts.some(x => isUrdu(x.o));
+          add(`<div class="w-it"><div class="w-q"><b>${i + 1}. ${esc(it.q)}</b></div><div class="w-opts c${cols}"${rtl ? ' dir="rtl"' : ""}>${opts.map(x => `<span class="w-op${key && String(it.ans) === String(x.oi) ? " w-key" : ""}"><b>${L[x.oi]})</b> ${esc(x.o)}</span>`).join("")}</div></div>`);
+        });
+        if (q.type === "blanks") items.forEach((it, i) => {
+          let t = blanks(it.q || ""); if (!/w-blank/.test(t)) t += ' <span class="w-blank"></span>';
+          if (key && it.ans) t = t.replace('<span class="w-blank"></span>', `<span class="w-blank w-key-b">${esc(it.ans)}</span>`);
+          add(`<div class="w-it"><span class="w-n">${i + 1}.</span> ${t}</div>`);
+        });
+        if (q.type === "tf") items.forEach((it, i) => add(`<div class="w-it w-tf"><span><span class="w-n">${i + 1}.</span> ${esc(it.q)}</span><span class="w-tfbox">${key && it.ans ? `<b class="w-key">${it.ans}</b>` : "T / F"}</span></div>`));
+        if (q.type === "match") {
+          // Column B is shown jumbled (stable order based on the text) unless printing the key
+          const order = matchOrder(items);
+          const pos = i => String.fromCharCode(97 + order.findIndex(o => o.i === i));
+          let inner = `<table class="w-match"><thead><tr><th></th><th>Column A</th><th></th><th>Column B</th>${key ? "<th>Answer</th>" : ""}</tr></thead><tbody>${items.map((it, i) =>
+            `<tr><td>${i + 1}.</td><td>${esc(it.a)}</td><td>${String.fromCharCode(97 + i)})</td><td>${esc(order[i]?.t || "")}</td>${key ? `<td class="w-key">${i + 1} → ${pos(i)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+          if (!key) inner += `<div class="w-it"><b>Answers:</b> ${items.map((_, i) => `${i + 1} → ____`).join("&nbsp;&nbsp; ")}</div>`;
+          add(`<div class="w-keep">${inner}</div>`);
+        }
+        if (q.type === "short") items.forEach((it, i) => add(`<div class="w-it w-short"><div class="w-qrow"><b>${i + 1}. ${esc(it.q)}</b>${+it.marks ? `<span class="w-m">/${it.marks}</span>` : ""}</div>${lines(it.lines)}</div>`));
+        if (q.type === "picture" || q.type === "text") (rich[q.id] || []).forEach(h => add(`<div class="m-rich w-rich">${h}</div>`));
+        if (q.type === "picture" && +q.lines) add(`<div class="w-it">${lines(q.lines)}</div>`);
+        if (units.length && units[units.length - 1].kn) units[units.length - 1].kn = false;   // empty question
+        units[units.length - 1].h = units[units.length - 1].h.replace(/^<div class="/, '<div class="w-end ');
+      });
+      return units;
     };
   }
 
@@ -572,7 +692,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.22.0");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.23.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

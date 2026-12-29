@@ -498,6 +498,7 @@ body[data-view=editor] .install-bar, body[data-view=meditor] .install-bar, body[
 
 @page { size: A4 portrait; margin: 0; }
 @page wsa5 { size: A5 portrait; margin: 0; }
+@page wsland { size: A4 landscape; margin: 0; }
 @media print {
   html, body { background: #fff !important; margin: 0; }
   #app, .modal, .toast, .upd-bar { display: none !important; }
@@ -507,7 +508,10 @@ body[data-view=editor] .install-bar, body[data-view=meditor] .install-bar, body[
   #printRoot.mod .m-sp-top { height: 23.6mm; }
   #printRoot.mod .m-sp-bot { height: 24.6mm; }
   #printRoot.mod .m-content { padding: 0 11mm; }
-  #printRoot.wsp .wsdoc.a5 { page: wsa5; }
+  #printRoot.wsp .ws-sheet.land { page: wsland; break-after: page; }
+  #printRoot.wsp .ws-sheet.single { page: wsa5; break-after: page; }
+  #printRoot.wsp .ws-sheet:last-child { break-after: auto; }
+  #printRoot.wsp .ws-sheet { box-shadow: none; margin: 0; }
   #printRoot .a4 { width: 210mm; height: 296.5mm; padding: 10mm; box-shadow: none; page-break-after: avoid; break-after: avoid; }
 }
 
@@ -727,3 +731,33 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .sync-bar.wait { background: #fff7e0; color: #6b4b00; border: 1px solid #f1d58a; }
 .sync-bar.err { background: #fde8e8; color: #8a1c1c; border: 1px solid #f2b8b8; }
 @media print { .sync-bar { display: none !important; } }
+
+/* ---- Worksheet pages: A5 pages, 2 per A4 landscape sheet (v1.23) ---- */
+.ws-zoom { display: flex; flex-direction: column; align-items: center; gap: 6mm; padding: 2mm 0 6mm; }
+.ws-sheet { background: #fff; display: flex; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.ws-sheet.land { width: 297mm; height: 210mm; }
+.ws-sheet.single { width: 148mm; height: 210mm; }
+.ws-pg { position: relative; width: 148.5mm; height: 210mm; overflow: hidden; flex: none; }
+.ws-sheet.single .ws-pg { width: 148mm; }
+.ws-pg .ws-in { position: absolute; top: 9mm; bottom: 11mm; }
+.ws-pg.l .ws-in { left: 9mm; right: 13mm; }      /* wider margin in the middle for binding */
+.ws-pg.r .ws-in { left: 13mm; right: 9mm; }
+.ws-pg.s .ws-in { left: 10mm; right: 10mm; }
+.ws-sheet.land .ws-pg.l { border-right: .4pt dashed #c8ccd4; }
+.ws-pno { position: absolute; bottom: 4mm; left: 0; right: 0; text-align: center; font-family: "SOS Print", Calibri, Carlito, sans-serif; font-size: 8pt; color: #666; }
+.ws-measure { position: fixed; left: -10000px; top: 0; width: 126.5mm; height: 190mm; overflow: hidden; visibility: hidden; }
+.ws-in.wsdoc.a5, .ws-measure.wsdoc.a5 { font-size: 10.5pt; line-height: 1.45; }
+.ws-in .w-qh, .ws-measure .w-qh { margin: 3.5mm 0 2mm; }
+.ws-in .w-it, .ws-measure .w-it { margin: 0 0 2.6mm; }
+.ws-in .w-end, .ws-measure .w-end { margin-bottom: 4mm; }
+.w-opts { display: grid; gap: 1.2mm 5mm; margin-top: .8mm; padding-inline-start: 4mm; }
+.w-opts.c1 { grid-template-columns: 1fr; }
+.w-opts.c2 { grid-template-columns: repeat(2, 1fr); }
+.w-opts.c3 { grid-template-columns: repeat(3, 1fr); }
+.w-opts.c4 { grid-template-columns: repeat(4, 1fr); }
+.w-op { display: block; padding: .3mm 0; }
+.w-op b { margin-inline-end: 1.2mm; }
+.imp-row { justify-content: center; margin: -.4rem 0 1rem; }
+.imp-list { max-height: 50vh; overflow: auto; display: grid; gap: .5rem; margin: .6rem 0; }
+.imp-q { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .7rem; background: #fbfcfe; }
+#wpLay { width: auto; max-width: 320px; }
