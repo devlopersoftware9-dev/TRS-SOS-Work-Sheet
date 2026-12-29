@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.24.1";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.25.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -387,7 +387,7 @@ export function docSummary(coll, d) {
 const tsMillis = t => t ? (t.toMillis ? t.toMillis() : typeof t === "number" ? t : t.seconds ? t.seconds * 1000 : 0) : 0;
 const who = () => ({ by: currentUser?.uid || "", byName: currentUser?.name || "", byEmail: currentUser?.email || "", byRole: currentUser?.role || "" });
 
-export async function deleteBatch(id, coll) {
+export async function deleteBatch(id, coll, note) {
   coll = coll0(coll);
   if (mode === "firebase") {
     const { F, db } = fb;
@@ -398,7 +398,7 @@ export async function deleteBatch(id, coll) {
     const logId = `${coll}__${id}__${tsMillis(data.createdAt)}`;
     const batch = F.writeBatch(db);
     batch.set(F.doc(db, "logs", logId), {
-      kind: coll, docId: id, summary: docSummary(coll, data),
+      kind: coll, docId: id, summary: (note ? note + " — " : "") + docSummary(coll, data),
       ownerName: data.teacherName || "", ownerEmail: data.ownerEmail || "",
       ...who(), at: F.serverTimestamp(), data
     });
@@ -408,10 +408,46 @@ export async function deleteBatch(id, coll) {
   const d = ldb(); const data = lcoll(d, coll)[id];
   if (data) {
     d.logs = d.logs || {};
-    d.logs[`${coll}__${id}__${tsMillis(data.createdAt)}_${Date.now()}`] = { kind: coll, docId: id, summary: docSummary(coll, data), ownerName: data.teacherName || "", ownerEmail: data.ownerEmail || "", ...who(), at: Date.now(), data: JSON.parse(JSON.stringify(data)) };
+    d.logs[`${coll}__${id}__${tsMillis(data.createdAt)}_${Date.now()}`] = { kind: coll, docId: id, summary: (note ? note + " — " : "") + docSummary(coll, data), ownerName: data.teacherName || "", ownerEmail: data.ownerEmail || "", ...who(), at: Date.now(), data: JSON.parse(JSON.stringify(data)) };
     delete lcoll(d, coll)[id];
   }
   lsave(d);
+}
+
+// Super Admin: change the session / month / class / subject of a saved form.
+// SOS, modules and breakdowns are stored under an id made from these, so the form
+// is copied (with its pictures) to the new id and the old one is removed (logged).
+export async function moveBatch(coll, id, meta) {
+  coll = coll0(coll);
+  if (coll === "worksheets") { await updateBatch(id, meta, coll); return id; }
+  const newId = batchId(meta);
+  if (newId === id) return id;
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const [old, there] = await Promise.all([F.getDoc(F.doc(db, coll, id)), F.getDoc(F.doc(db, coll, newId))]);
+    if (!old.exists()) throw new Error("This form was not found.");
+    if (there.exists()) throw new Error(`A form for ${meta.cls} · ${meta.subject} · ${meta.month} (${meta.session}) already exists. Open that one, or delete it first.`);
+    await F.setDoc(F.doc(db, coll, newId), { ...old.data(), ...meta, updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || "" });
+    if (coll === "modules") {
+      const imgs = await F.getDocs(F.collection(db, coll, id, "images"));
+      for (let i = 0; i < imgs.docs.length; i += 400) {
+        const b = F.writeBatch(db);
+        imgs.docs.slice(i, i + 400).forEach(d => b.set(F.doc(db, coll, newId, "images", d.id), d.data()));
+        await b.commit();
+      }
+    }
+    await deleteBatch(id, coll, `Moved to ${meta.cls} · ${meta.subject} · ${meta.month} ${meta.session}`);
+    return newId;
+  }
+  const d = ldb(), c = lcoll(d, coll);
+  if (!c[id]) throw new Error("This form was not found.");
+  if (c[newId]) throw new Error(`A form for ${meta.cls} · ${meta.subject} · ${meta.month} (${meta.session}) already exists.`);
+  c[newId] = { ...c[id], ...meta }; lsave(d);
+  const all = JSON.parse(localStorage.getItem(IKEY) || "{}");
+  Object.keys(all).filter(k => k.startsWith(id + "/")).forEach(k => { all[newId + k.slice(id.length)] = all[k]; });
+  try { localStorage.setItem(IKEY, JSON.stringify(all)); } catch {}
+  await deleteBatch(id, coll, `Moved to ${meta.cls} · ${meta.subject} · ${meta.month} ${meta.session}`);
+  return newId;
 }
 
 // Log other deletions (a lesson, a question, a user, a list item…)

@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.24.1";
-import { APP_VERSION } from "./version.js?v=1.24.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.24.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.24.1";
-import { initModules } from "./module.js?v=1.24.1";
-import { initWorksheets } from "./ws.js?v=1.24.1";
-import { initBreakdowns } from "./breakdown.js?v=1.24.1";
-import { initVoice } from "./voice.js?v=1.24.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.24.1";
+import * as S from "./store.js?v=1.25.0";
+import { APP_VERSION } from "./version.js?v=1.25.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.25.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.25.0";
+import { initModules } from "./module.js?v=1.25.0";
+import { initWorksheets } from "./ws.js?v=1.25.0";
+import { initBreakdowns } from "./breakdown.js?v=1.25.0";
+import { initVoice } from "./voice.js?v=1.25.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.25.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -70,6 +70,40 @@ function confirmBox(title, text, okLabel = "Yes", danger = false) {
       c.querySelector("[data-x]").onclick = () => { closeModal(); res(false); };
       c.querySelector("[data-ok]").onclick = () => { closeModal(); res(true); };
     });
+  });
+}
+
+// Super Admin: fix the session / month / class / subject of a saved form
+async function changeDetails(coll, id, d) {
+  if (!isSuper()) return;
+  const s = st.settings;
+  const sel = (name, list, val) => {
+    const names = list.map(x => x.name); if (val && !names.includes(val)) names.push(val);
+    return `<label>${{ session: "Session", month: "Month", cls: "Class", subject: "Subject" }[name]}<select name="${name}">${names.map(n => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  };
+  const what = { sos: "SOS", modules: "class module", worksheets: "worksheet", breakdowns: "breakdown" }[coll];
+  modal(`<h3>Change class / subject / month</h3>
+    <p class="muted">Fix the details of this ${what}. Everything written in it stays the same.</p>
+    <form id="chgForm" class="grid-2">${sel("session", s.sessions, d.session)}${sel("month", s.months, d.month)}${sel("cls", s.classes, d.cls)}${sel("subject", s.subjects, d.subject)}</form>
+    <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Save changes</button></div>`, c => {
+    c.querySelector("[data-x]").onclick = closeModal;
+    c.querySelector("[data-ok]").onclick = async () => {
+      const meta = Object.fromEntries(new FormData(c.querySelector("#chgForm")));
+      if (["session", "month", "cls", "subject"].every(k => meta[k] === d[k])) return closeModal();
+      const btn = c.querySelector("[data-ok]"); btn.disabled = true; btn.textContent = "Saving…";
+      try {
+        if (coll === "sos") await flushSave();
+        if (coll === "modules") await M().flush();
+        if (coll === "worksheets") await W().flush();
+        if (coll === "breakdowns") await B().flush();
+        const newId = await S.moveBatch(coll, id, meta);
+        closeModal(); toast("Details changed ✓", "ok");
+        if (coll === "sos") openBatch(newId);
+        else if (coll === "modules") M().openModule(newId);
+        else if (coll === "worksheets") W().openWorksheet(newId);
+        else { st.bdOpen = meta; go("bnew"); }
+      } catch (e) { btn.disabled = false; btn.textContent = "Save changes"; toast(e.message, "err"); }
+    };
   });
 }
 
@@ -171,11 +205,11 @@ window.addEventListener("pagehide", flushAll);
 
 // ------------------------------------------------------------------ class modules
 let _M = null;
-const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
+const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible }));
 let _W = null;
-const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
+const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible }));
 let _B = null;
-const B = () => _B || (_B = initBreakdowns({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible }));
+const B = () => _B || (_B = initBreakdowns({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible }));
 
 // Sections and their New / Saved tabs
 const SECTIONS = {
@@ -557,6 +591,7 @@ function renderEditor(keepScroll) {
         <div>
           <div class="crumbs"><a href="#list" data-go="list">Saved SOS</a> / ${esc(b.session)}</div>
           <h1>${esc(b.cls)} · ${esc(b.subject)} · ${esc(b.month)}</h1>
+          ${isSuper() ? `<button type="button" class="btn sm ghost chg-btn" id="chgDetails">✎ Change class / subject / month</button>` : ""}
         </div>
         <div class="ed-status">${statusBadge(b.status)}<span class="save-state" id="saveState">${S.getMode() === "local" ? "Saved locally" : "All changes saved"}</span></div>
       </div>
@@ -622,6 +657,7 @@ function bindEditor() {
   $$("textarea", v).forEach(autoGrow);
 
   $("#backBtn").onclick = async () => { await flushSave(); go("list"); };
+  if ($("#chgDetails")) $("#chgDetails").onclick = () => changeDetails("sos", st.batchId, st.batch);
   $("#previewBtn").onclick = async () => { await flushSave(); openPreview(st.batch, st.batchId); };
   $("#submitBtn") && ($("#submitBtn").onclick = submitFlow);
 }

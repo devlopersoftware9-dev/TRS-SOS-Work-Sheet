@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.24.1";
-import { printedOn } from "./print.js?v=1.24.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.24.1";
+import * as S from "./store.js?v=1.25.0";
+import { printedOn } from "./print.js?v=1.25.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.25.0";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -11,7 +11,7 @@ export const bdVal = (d, k) => String((BUILTIN.includes(k) ? d?.[k] : d?.fields?
 const bdPath = k => BUILTIN.includes(k) ? k : `fields.${k}`;
 
 export function initBreakdowns(ctx) {
-  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible } = ctx;
+  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible } = ctx;
   const bd = { id: null, doc: null, unsub: null, unsubList: null, dirty: {}, timer: null, saving: false };
   const cfg = () => st.settings.breakdown || {};
   const secs = () => (cfg().sections || []).filter(x => x.show !== false);
@@ -131,7 +131,7 @@ export function initBreakdowns(ctx) {
         <div class="row between wrap gap">
           <div><h3 class="bd-title">${esc(d.cls)} · ${esc(d.subject)} · ${esc(d.month)} <span class="muted sm">${esc(d.session)}</span></h3>
             <div class="bd-meta"><span id="bdStatus">${statusBadge(d.status)}</span><span class="muted sm" id="bdSave"></span></div></div>
-          <button class="btn ghost" id="bdPrint" type="button">🖨 Print</button>
+          <div class="row gap">${isSuper() && !d._temp ? `<button class="btn ghost" id="chgDetails" type="button">✎ Change details</button>` : ""}<button class="btn ghost" id="bdPrint" type="button">🖨 Print</button></div>
         </div>
         ${!ed ? `<div class="notice">You can view and print this breakdown.</div>` : ""}
         ${secs().map((x, i) => `<div class="bd-part">
@@ -148,6 +148,7 @@ export function initBreakdowns(ctx) {
       grow(el);
       el.addEventListener("input", () => { if (!ed) return; const k = el.dataset.bk; bd.dirty[k === "teacherName" ? k : bdPath(k)] = el.value; grow(el); schedule(); });
     });
+    if ($("#chgDetails")) $("#chgDetails").onclick = () => changeDetails(COLL, bd.id, bd.doc);
     $("#bdPrint").onclick = async () => { await flush(); printBreakdown(bd.doc); };
     const sb = $("#bdSubmit");
     if (sb) sb.onclick = async () => {

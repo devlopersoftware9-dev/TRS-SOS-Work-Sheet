@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.24.1";
-import { createEditor, sanitize, compressImage } from "./richtext.js?v=1.24.1";
+import * as S from "./store.js?v=1.25.0";
+import { createEditor, sanitize, compressImage } from "./richtext.js?v=1.25.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -43,7 +43,7 @@ const blankItem = type => ({
 }[type]);
 
 export function initWorksheets(ctx) {
-  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible } = ctx;
+  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible } = ctx;
   const ws = { id: null, doc: null, unsub: null, unsubList: null, dirty: new Set(), top: {}, editors: {}, timer: null, saving: false };
   const canEdit = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role !== "coordinator");
 
@@ -289,7 +289,7 @@ export function initWorksheets(ctx) {
       <div class="ed-head card">
         <div class="ed-title">
           <div><div class="crumbs"><a href="#" data-back>Saved Worksheets</a> / ${esc(d.session)}</div>
-            <h1>${esc(d.cls)} · ${esc(d.subject)}</h1></div>
+            <h1>${esc(d.cls)} · ${esc(d.subject)}</h1>${isSuper() ? `<button type="button" class="btn sm ghost chg-btn" id="chgDetails">✎ Change class / subject / month</button>` : ""}</div>
           <div class="ed-status">${statusBadge(d.status)}<span class="save-state" id="wSave">All changes saved</span></div>
         </div>
         <div class="grid-2 ws-meta">
@@ -324,7 +324,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.24.1").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.25.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -366,6 +366,7 @@ export function initWorksheets(ctx) {
   function bind(ed) {
     const v = $("#view");
     v.querySelector("[data-back]").onclick = async e => { e.preventDefault(); await flush(); go("wlist"); };
+    if ($("#chgDetails")) $("#chgDetails").onclick = () => changeDetails(COLL, ws.id, ws.doc);
     $("#wBackBtn").onclick = async () => { await flush(); go("wlist"); };
     $("#wPrint").onclick = async () => { await flush(); printWorksheet(ws.doc, ws.id); };
     $("#wWord").onclick = async () => { await flush(); wordExport(ws.doc, ws.id); };
@@ -435,8 +436,8 @@ export function initWorksheets(ctx) {
 
   // ---------------------------------------------------------------- Excel import
   async function downloadTemplate() {
-    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.24.1");
-    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.24.1");
+    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.25.0");
+    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.25.0");
     const rows = [TEMPLATE_HEAD,
       [1, "MCQ", "Choose the correct answer.", "1 rupee = ____ paise", "10", "100", "80", "", "B", 1, ""],
       [1, "MCQ", "", "The national currency of Pakistan is ____.", "Riyal", "Rupee", "Pound", "", "B", 1, ""],
@@ -457,7 +458,7 @@ export function initWorksheets(ctx) {
       if (!/\.xlsx$/i.test(f.name)) return toast("Please choose an Excel .xlsx file (Save As → Excel Workbook).", "err");
       let res;
       try {
-        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.24.1"), import("./wsimport.js?v=1.24.1")]);
+        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.25.0"), import("./wsimport.js?v=1.25.0")]);
         res = parseImport(await readXlsx(f), st.settings);
       } catch (e) { console.error(e); return toast("Couldn't read this file: " + e.message, "err"); }
       if (!res.questions.length) return toast("No questions found. Start each question with \"Q # 1\", or use the Excel template.", "err");
@@ -748,7 +749,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.24.1");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.25.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

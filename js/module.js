@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.24.1";
-import { createEditor, sanitize } from "./richtext.js?v=1.24.1";
+import * as S from "./store.js?v=1.25.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.25.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -8,7 +8,7 @@ const lessonsSorted = m => Object.entries(m?.lessons || {}).map(([id, l]) => ({ 
   .sort((a, b) => (a.order || 0) - (b.order || 0));
 
 export function initModules(ctx) {
-  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, canDelete, canAssign, assignFlow, statusBadge, visible } = ctx;
+  const { $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible } = ctx;
   const ms = { id: null, doc: null, unsub: null, unsubSos: null, unsubList: null, sos: null, dirty: {}, editors: {}, timer: null, saving: false, renderedKeys: "" };
   const sections = () => st.settings.moduleSections.filter(x => x.show);
   const isOwnerOrAdmin = d => isAdmin() || (d && d.createdBy === st.user.uid && st.user.role !== "coordinator");
@@ -246,6 +246,7 @@ export function initModules(ctx) {
           <div>
             <div class="crumbs"><a href="#" data-back>Saved Modules</a> / ${esc(d.session)}</div>
             <h1>${esc(d.cls)} · ${esc(d.subject)} · ${esc(d.month)}</h1>
+            ${isSuper() ? `<button type="button" class="btn sm ghost chg-btn" id="chgDetails">✎ Change class / subject / month</button>` : ""}
           </div>
           <div class="ed-status">${statusBadge(d.status)}<span class="save-state" id="mSave">All changes saved</span></div>
         </div>
@@ -296,7 +297,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.24.1").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.25.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -312,6 +313,7 @@ export function initModules(ctx) {
   function bind(editable) {
     const v = $("#view");
     v.querySelector("[data-back]").onclick = async e => { e.preventDefault(); await flush(); go("mlist"); };
+    if ($("#chgDetails")) $("#chgDetails").onclick = () => changeDetails(COLL, ms.id, ms.doc);
     $("#mBackBtn").onclick = async () => { await flush(); go("mlist"); };
     $("#mPrint").onclick = async () => { await flush(); printModule(ms.doc, ms.id); };
     $("#mWord").onclick = async () => { await flush(); wordExport(ms.doc, ms.id); };
@@ -547,7 +549,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.24.1");
+      const { buildModuleDocx } = await import("./docx.js?v=1.25.0");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
