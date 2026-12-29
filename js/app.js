@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.24.0";
-import { APP_VERSION } from "./version.js?v=1.24.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.24.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.24.0";
-import { initModules } from "./module.js?v=1.24.0";
-import { initWorksheets } from "./ws.js?v=1.24.0";
-import { initBreakdowns } from "./breakdown.js?v=1.24.0";
-import { initVoice } from "./voice.js?v=1.24.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.24.0";
+import * as S from "./store.js?v=1.24.1";
+import { APP_VERSION } from "./version.js?v=1.24.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.24.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.24.1";
+import { initModules } from "./module.js?v=1.24.1";
+import { initWorksheets } from "./ws.js?v=1.24.1";
+import { initBreakdowns } from "./breakdown.js?v=1.24.1";
+import { initVoice } from "./voice.js?v=1.24.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.24.1";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -188,6 +188,10 @@ const SECTIONS = {
 const sectionOf = v => Object.keys(SECTIONS).find(k => SECTIONS[k].views.includes(v)) || "sos";
 
 // ------------------------------------------------------------------ update check
+function safeReload() {
+  try { flushAll(); } catch {}
+  setTimeout(() => location.reload(), 600);
+}
 // Browsers cache files; when a new version is published, offer a refresh.
 async function checkForUpdate() {
   try {
@@ -195,6 +199,11 @@ async function checkForUpdate() {
     if (!r.ok) return;
     const { version } = await r.json();
     if (version && version !== APP_VERSION && !document.getElementById("updBar")) {
+      // Everyone should run the newest version (older ones saved far too often).
+      // The page refreshes by itself at the next safe moment: when the app is in the
+      // background, or when moving to another page of the app.
+      st.updatePending = true;
+      if (document.hidden) return safeReload();
       const bar = document.createElement("div");
       bar.id = "updBar"; bar.className = "upd-bar";
       bar.innerHTML = `<span>A new version of the app is available.</span><button class="btn sm primary">Refresh now</button>`;
@@ -205,7 +214,7 @@ async function checkForUpdate() {
 }
 setTimeout(checkForUpdate, 3000);
 setInterval(checkForUpdate, 5 * 60 * 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkForUpdate(); else if (st.updatePending) safeReload(); });
 
 // ------------------------------------------------------------------ boot
 initVoice({ toast });
@@ -282,8 +291,9 @@ function startApp() {
     if (!exists && isSuper()) { try { await S.saveSettings(s); } catch (e) { console.warn(e); } }
     if (first) {
       first = false;
-      // Every login / app start opens the New SOS page
-      go("home");
+      // Every login / app start opens the New SOS page (after an automatic update: the page they were going to)
+      const after = sessionStorage.getItem("after_update_view"); sessionStorage.removeItem("after_update_view");
+      go(["home", "list", "modules", "mlist", "wnew", "wlist", "bnew", "blist", "breport", "settings"].includes(after) ? after : "home");
     } else if (st.view === "editor" && st.batch) {
       renderEditor(true);
     } else if (st.view === "home") renderHome();
@@ -325,6 +335,7 @@ window.addEventListener("beforeunload", e => {
 });
 
 function go(view) {
+  if (st.updatePending && st.user) { st.updatePending = false; flushAll(); sessionStorage.setItem("after_update_view", view); return setTimeout(() => location.reload(), 600); }
   // leaving a form: send its changes to the database now
   if (view !== "editor" && st.batchId && Object.keys(st.dirty || {}).length) flushSave();
   if (_M && view !== st.view && ["modules", "mlist", "meditor"].includes(st.view)) _M.flush();
