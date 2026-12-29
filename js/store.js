@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.23.0";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.24.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -512,10 +512,12 @@ export async function putImage(modId, dataUrl, info = {}, coll = "modules") {
   const imgId = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   if (mode === "firebase") {
     const { F, db } = fb;
-    await F.setDoc(F.doc(db, coll, modId, "images", imgId), {
+    imgCache.set(modId + "/" + imgId, dataUrl);
+    const p = track(F.setDoc(F.doc(db, coll, modId, "images", imgId), {
       data: dataUrl, w: info.w || 0, h: info.h || 0,
       createdBy: currentUser?.uid || "", createdAt: F.serverTimestamp()
-    });
+    }));
+    await Promise.race([p, new Promise(r => setTimeout(r, 4000))]);   // kept on this device; sent in the background
   } else {
     const all = JSON.parse(localStorage.getItem(IKEY) || "{}");
     all[modId + "/" + imgId] = dataUrl;

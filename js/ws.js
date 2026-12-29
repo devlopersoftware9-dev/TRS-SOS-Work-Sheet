@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.23.0";
-import { createEditor, sanitize } from "./richtext.js?v=1.23.0";
+import * as S from "./store.js?v=1.24.0";
+import { createEditor, sanitize, compressImage } from "./richtext.js?v=1.24.0";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -19,7 +19,7 @@ const qSorted = w => Object.entries(w?.questions || {}).map(([id, q]) => ({ id, 
 // Items the teacher left empty are not printed and get no marks
 export function filledItems(q) {
   const t = v => String(v ?? "").trim();
-  return (q.items || []).filter(it => q.type === "mcq" ? t(it.q) || (it.opts || []).some(t)
+  return (q.items || []).filter(it => q.type === "mcq" ? t(it.q) || (it.opts || []).some(t) || (it.optImgs || []).some(Boolean)
     : q.type === "match" ? t(it.a) || t(it.b) : t(it.q));
 }
 export function qMarks(q) {
@@ -233,7 +233,7 @@ export function initWorksheets(ctx) {
     if (q.type === "mcq") return items.map((it, i) => `
       <div class="ws-item" data-i="${i}">
         <div class="ws-item-h"><span class="ws-no">${i + 1}.</span><input data-if="q" value="${esc(it.q)}" placeholder="Question" ${dis}>${ed ? `<button type="button" class="icon danger-t" data-rmi title="Remove">✕</button>` : ""}</div>
-        <div class="ws-opts-in">${(it.opts || []).map((o, oi) => `<label class="ws-opt"><span>${L[oi]})</span><input data-if="opt" data-oi="${oi}" value="${esc(o)}" placeholder="Option ${L[oi]}" ${dis}></label>`).join("")}
+        <div class="ws-opts-in">${(it.opts || []).map((o, oi) => `<label class="ws-opt"><span>${L[oi]})</span><input data-if="opt" data-oi="${oi}" value="${esc(o)}" placeholder="Option ${L[oi]}" ${dis}>${it.optImgs?.[oi] ? `<span class="ws-oimg"><img data-wimg="${esc(it.optImgs[oi])}" alt="">${ed ? `<button type="button" class="icon danger-t" data-rmoimg="${oi}" title="Remove picture">✕</button>` : ""}</span>` : ed ? `<button type="button" class="icon" data-addoimg="${oi}" title="Add a picture to option ${L[oi]}">🖼</button>` : ""}</label>`).join("")}
           ${ed ? `<span class="ws-opt-btns">${(it.opts || []).length < 6 ? `<button type="button" class="btn sm ghost" data-addopt>＋ Option</button>` : ""}${(it.opts || []).length > 2 ? `<button type="button" class="btn sm ghost" data-rmopt>− Option</button>` : ""}</span>` : ""}</div>
         <label class="ws-ans">Correct answer <select data-if="ans" ${dis}><option value="">—</option>${(it.opts || []).map((o, oi) => `<option value="${oi}" ${String(it.ans) === String(oi) ? "selected" : ""}>${L[oi]}</option>`).join("")}</select></label>
       </div>`).join("");
@@ -261,7 +261,8 @@ export function initWorksheets(ctx) {
       ${q.type === "picture" ? `<label class="w-num">Lines<input type="number" min="0" max="20" data-qf="lines" value="${esc(q.lines ?? 4)}" ${dis}></label>` : ""}
     </div>`;
     if (q.type === "picture" || q.type === "text") h += `<div class="rte-host" data-rich="content"></div>`;
-    else h += `<div class="ws-items">${itemRows(q, ed)}</div>${ed ? `<button type="button" class="btn ghost sm" data-addi>＋ Add ${q.type === "match" ? "pair" : q.type === "short" ? "question" : "item"}</button>` : ""}`;
+    else h += `<div class="ws-qpics">${(q.pics || []).map((id, k) => `<span class="ws-qpic"><img data-wimg="${esc(id)}" alt="">${ed ? `<button type="button" class="icon danger-t" data-rmqpic="${k}" title="Remove picture">✕</button>` : ""}</span>`).join("")}${ed ? `<button type="button" class="btn sm ghost" data-addqpic>🖼 Add picture</button>` : ""}</div>
+      <div class="ws-items">${itemRows(q, ed)}</div>${ed ? `<button type="button" class="btn ghost sm" data-addi>＋ Add ${q.type === "match" ? "pair" : q.type === "short" ? "question" : "item"}</button>` : ""}`;
     return h;
   }
 
@@ -315,6 +316,7 @@ export function initWorksheets(ctx) {
       </div></div></div>`;
     if (keepScroll) window.scrollTo(0, y);
     $$(".q-card.open").forEach(c => initRich(c, ed));
+    showPics($("#view"));
     bind(ed);
   }
 
@@ -322,7 +324,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.23.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.24.0").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -334,11 +336,30 @@ export function initWorksheets(ctx) {
     $("#wTotal").textContent = totalMarks(ws.doc);
     if (card) { const m = qMarks(ws.doc.questions[card.dataset.qid]); card.querySelector(".q-sum").textContent = m ? m + " marks" : ""; }
   }
+  // choose a picture (computer, phone camera or gallery), compress it and store it
+  function pickPicture() {
+    return new Promise(res => {
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*";
+      inp.onchange = async () => {
+        const f = inp.files?.[0]; if (!f) return res("");
+        try { res(await savePicture(f)); } catch (e) { toast("Couldn't add the picture: " + e.message, "err"); res(""); }
+      };
+      inp.click();
+    });
+  }
+  async function savePicture(blob) {
+    const c = await compressImage(blob, 1100);
+    return await S.putImage(ws.id, c.url, { w: c.w, h: c.h }, COLL);
+  }
+  function showPics(root) {
+    (root || document).querySelectorAll("img[data-wimg]:not([src])").forEach(async im => { const u = await S.getImage(ws.id, im.dataset.wimg, COLL); if (u) im.src = u; });
+  }
+
   function rerenderBody(card, ed) {
     const qid = card.dataset.qid; const q = { id: qid, ...ws.doc.questions[qid] };
     const body = card.querySelector(".lesson-body");
     const focusSel = document.activeElement && body.contains(document.activeElement) ? null : null;
-    body.innerHTML = qBody(q, ed); delete ws.editors[qid]; initRich(card, ed); refreshTotals(card);
+    body.innerHTML = qBody(q, ed); delete ws.editors[qid]; initRich(card, ed); refreshTotals(card); showPics(body);
     return focusSel;
   }
 
@@ -376,6 +397,17 @@ export function initWorksheets(ctx) {
         if (filled && !(await confirmBox("Remove this item?", "What you typed in it will be removed.", "Remove", true))) return;
         q.items.splice(i, 1); ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return;
       }
+      // pictures for the question or for an MCQ option
+      if (e.target.closest("[data-addqpic]") || e.target.closest("[data-addoimg]")) {
+        const oiBtn = e.target.closest("[data-addoimg]");
+        const id = await pickPicture(); if (!id) return;
+        const cur = ws.doc.questions[qid]; if (!cur) return;
+        if (oiBtn) { const it2 = cur.items[i]; it2.optImgs = it2.optImgs || []; it2.optImgs[+oiBtn.dataset.addoimg] = id; for (let k = 0; k < it2.optImgs.length; k++) if (it2.optImgs[k] === undefined) it2.optImgs[k] = ""; }
+        else cur.pics = [...(cur.pics || []), id];
+        ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return;
+      }
+      if (e.target.closest("[data-rmqpic]")) { q.pics.splice(+e.target.closest("[data-rmqpic]").dataset.rmqpic, 1); ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return; }
+      if (e.target.closest("[data-rmoimg]")) { q.items[i].optImgs[+e.target.closest("[data-rmoimg]").dataset.rmoimg] = ""; ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return; }
       if (e.target.closest("[data-addopt]")) { q.items[i].opts.push(""); ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return; }
       if (e.target.closest("[data-rmopt]")) { q.items[i].opts.pop(); if (+q.items[i].ans >= q.items[i].opts.length) q.items[i].ans = ""; ws.dirty.add(qid); schedule(); rerenderBody(card, ed); return; }
     });
@@ -403,8 +435,8 @@ export function initWorksheets(ctx) {
 
   // ---------------------------------------------------------------- Excel import
   async function downloadTemplate() {
-    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.23.0");
-    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.23.0");
+    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.24.0");
+    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.24.0");
     const rows = [TEMPLATE_HEAD,
       [1, "MCQ", "Choose the correct answer.", "1 rupee = ____ paise", "10", "100", "80", "", "B", 1, ""],
       [1, "MCQ", "", "The national currency of Pakistan is ____.", "Riyal", "Rupee", "Pound", "", "B", 1, ""],
@@ -425,16 +457,17 @@ export function initWorksheets(ctx) {
       if (!/\.xlsx$/i.test(f.name)) return toast("Please choose an Excel .xlsx file (Save As → Excel Workbook).", "err");
       let res;
       try {
-        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.23.0"), import("./wsimport.js?v=1.23.0")]);
+        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.24.0"), import("./wsimport.js?v=1.24.0")]);
         res = parseImport(await readXlsx(f), st.settings);
       } catch (e) { console.error(e); return toast("Couldn't read this file: " + e.message, "err"); }
       if (!res.questions.length) return toast("No questions found. Start each question with \"Q # 1\", or use the Excel template.", "err");
       const marksOf = q => QTYPES[q.type]?.each ? (q.items || []).length * (q.marksEach || 0) : q.type === "short" ? (q.items || []).reduce((a, x) => a + (+x.marks || 0), 0) : (+q.marks || 0);
       const useTitle = res.meta.title && !String(ws.doc.title || "").trim();
+      const picsOf = q => (q._pics || []).length + (q.items || []).reduce((b, it) => b + Object.keys(it._optPics || {}).length, 0);
       modal(`<h3>Import from Excel</h3>
         <p class="muted">${esc(f.name)}: found <b>${res.questions.length}</b> question${res.questions.length === 1 ? "" : "s"}. They will be added after the questions already in this worksheet. You can change anything afterwards.</p>
         <div class="imp-list">${res.questions.map((q, i) => `<div class="imp-q"><b>Q#${qSorted(ws.doc).length + i + 1}</b> <span class="tag">${esc(QTYPES[q.type]?.label || q.type)}</span> ${esc(q.title || "")}
-          <div class="muted sm">${q.items ? `${q.items.length} item${q.items.length === 1 ? "" : "s"} · ` : ""}${marksOf(q)} marks${q.type === "mcq" ? " · tick the right answers later for the answer key" : ""}${q.type === "picture" ? " · add the picture yourself (pictures in Excel are not copied)" : ""}</div></div>`).join("")}</div>
+          <div class="muted sm">${q.items ? `${q.items.length} item${q.items.length === 1 ? "" : "s"} · ` : ""}${marksOf(q)} marks${q.type === "mcq" ? " · tick the right answers later for the answer key" : ""}${picsOf(q) ? ` · ${picsOf(q)} picture${picsOf(q) === 1 ? "" : "s"}` : ""}</div></div>`).join("")}</div>
         ${useTitle ? `<label class="tgl"><input type="checkbox" id="impTitle" checked> Use "${esc(res.meta.title)}" as the chapter / title</label>` : ""}
         <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Add ${res.questions.length} question${res.questions.length === 1 ? "" : "s"}</button></div>`, c => {
         c.querySelector("[data-x]").onclick = closeModal;
@@ -442,6 +475,23 @@ export function initWorksheets(ctx) {
           await flush();
           const qs = qSorted(ws.doc); let order = (qs[qs.length - 1]?.order || 0);
           const ch = {}, base = Date.now();
+          const btn = c.querySelector("[data-ok]"); btn.disabled = true;
+          const nPics = res.questions.reduce((a, q) => a + (q._pics || []).length + (q.items || []).reduce((b, it) => b + Object.keys(it._optPics || {}).length, 0), 0);
+          let done = 0;
+          const up = async blob => { const id2 = await savePicture(blob); btn.textContent = `Adding pictures… ${++done}/${nPics}`; return id2; };
+          try {
+            for (const q of res.questions) {
+              const picIds = [];
+              for (const b of (q._pics || [])) picIds.push(await up(b));
+              if (q.type === "picture" || q.type === "text") { if (picIds.length) q.content = (q.content || "") + picIds.map(x => `<p><img data-img="${x}" data-size="m"></p>`).join(""); }
+              else if (picIds.length) q.pics = picIds;
+              for (const it of (q.items || [])) {
+                if (it._optPics) { const arr = []; for (const [oi, b] of Object.entries(it._optPics)) arr[+oi] = await up(b); it.optImgs = Array.from({ length: Math.max(arr.length, (it.opts || []).length) }, (_, k) => arr[k] || ""); }
+                delete it._optPics;
+              }
+              delete q._pics;
+            }
+          } catch (e) { btn.disabled = false; btn.textContent = "Try again"; return toast("Couldn't add a picture: " + e.message, "err"); }
           res.questions.forEach((q, i) => { const { _note, ...clean } = q; ch[`questions.q${(base + i).toString(36)}`] = { ...clean, order: ++order }; });
           if (useTitle && c.querySelector("#impTitle")?.checked) ch.title = res.meta.title;
           try { await S.updateBatch(ws.id, ch, COLL); closeModal(); toast(`${res.questions.length} question${res.questions.length === 1 ? "" : "s"} added ✓`, "ok"); }
@@ -639,6 +689,11 @@ export function initWorksheets(ctx) {
       // each paragraph / picture is its own block so long passages can go on to the next page
       rich[q.id] = [...tmp.childNodes].map(n => n.nodeType === 1 ? n.outerHTML : String(n.textContent || "").trim() ? `<p>${esc(n.textContent)}</p>` : "").filter(Boolean);
     }
+    // pictures of questions and MCQ options
+    const pic = {};
+    const ids = new Set();
+    qs.forEach(q => { (q.pics || []).forEach(x => x && ids.add(x)); (q.items || []).forEach(it => (it.optImgs || []).forEach(x => x && ids.add(x))); });
+    await Promise.all([...ids].map(async x => { const u = await S.getImage(id, x, COLL); if (u) pic[x] = u; }));
     const total = totalMarks(d);
     const blanks = t => esc(t).replace(/_{2,}/g, '<span class="w-blank"></span>');
     const lines = n => Array.from({ length: Math.max(0, +n || 0) }, () => `<div class="w-line"></div>`).join("");
@@ -655,13 +710,14 @@ export function initWorksheets(ctx) {
       qs.forEach((q, qi) => {
         const m = qMarks(q), items = filledItems(q);
         add(`<div class="w-qh"><b>Q#${qi + 1}. ${esc(q.title || "")}</b>${m && q.type !== "short" ? `<span class="w-m">/${m}</span>` : ""}</div>`, true);
+        (q.pics || []).filter(x => pic[x]).forEach(x => add(`<div class="w-qpic"><img src="${pic[x]}" alt=""></div>`, true));
         if (q.type === "mcq") items.forEach((it, i) => {
-          const opts = (it.opts || []).map((o, oi) => ({ o: String(o ?? "").trim(), oi })).filter(x => x.o);
+          const opts = (it.opts || []).map((o, oi) => ({ o: String(o ?? "").trim(), oi, im: pic[(it.optImgs || [])[oi]] || "" })).filter(x => x.o || x.im);
           const longest = Math.max(0, ...opts.map(x => x.o.length));
           // options spread out evenly so a tick on one is never confused with the next
-          const cols = longest <= 14 ? Math.min(4, opts.length || 1) : longest <= 32 ? 2 : 1;
+          const cols = opts.some(x => x.im) ? Math.min(4, opts.length || 1) : longest <= 14 ? Math.min(4, opts.length || 1) : longest <= 32 ? 2 : 1;
           const rtl = isUrdu(it.q) || opts.some(x => isUrdu(x.o));
-          add(`<div class="w-it"><div class="w-q"><b>${i + 1}. ${esc(it.q)}</b></div><div class="w-opts c${cols}"${rtl ? ' dir="rtl"' : ""}>${opts.map(x => `<span class="w-op${key && String(it.ans) === String(x.oi) ? " w-key" : ""}"><b>${L[x.oi]})</b> ${esc(x.o)}</span>`).join("")}</div></div>`);
+          add(`<div class="w-it"><div class="w-q"><b>${i + 1}. ${esc(it.q)}</b></div><div class="w-opts c${cols}"${rtl ? ' dir="rtl"' : ""}>${opts.map(x => `<span class="w-op${key && String(it.ans) === String(x.oi) ? " w-key" : ""}${x.im ? " has-img" : ""}"><b>${L[x.oi]})</b>${x.im ? ` <img class="w-oimg" src="${x.im}" alt="">` : ""} ${esc(x.o)}</span>`).join("")}</div></div>`);
         });
         if (q.type === "blanks") items.forEach((it, i) => {
           let t = blanks(it.q || ""); if (!/w-blank/.test(t)) t += ' <span class="w-blank"></span>';
@@ -692,7 +748,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.23.0");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.24.0");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

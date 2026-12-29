@@ -18,6 +18,7 @@ export function parseImport(rows, settings) {
 }
 
 function parseTemplate(rows, head) {
+  const pics = rows.images || [];
   const col = {};
   head.cells.forEach(c => { col[c.v.trim().toLowerCase().replace(/\s+/g, " ")] = c.c; });
   const get = (r, ...names) => { for (const n of names) { const ci = col[n]; if (ci != null) { const x = r.cells.find(c => c.c === ci); if (x) return x.v; } } return ""; };
@@ -34,15 +35,17 @@ function parseTemplate(rows, head) {
   for (const g of groups.values()) {
     const type = TYPE_WORDS[g.typeWord] || (g.rows.some(r => get(r, "a", "option a")) ? "mcq" : "short");
     const q = { type, title: g.heading || "" };
-    const items = g.rows.map(r => ({ text: get(r, "text", "question"), a: get(r, "a", "option a"), b: get(r, "b", "option b"), c: get(r, "c", "option c"), d: get(r, "d", "option d"), ans: get(r, "answer"), marks: +get(r, "marks") || 0, lines: +get(r, "lines") || 0 }))
-      .filter(x => x.text || x.a || x.b);
+    const items = g.rows.map(r => ({ row: r.r, text: get(r, "text", "question"), a: get(r, "a", "option a"), b: get(r, "b", "option b"), c: get(r, "c", "option c"), d: get(r, "d", "option d"), ans: get(r, "answer"), marks: +get(r, "marks") || 0, lines: +get(r, "lines") || 0 }))
+      .filter(x => x.text || x.a || x.b || pics.some(p => p.row === x.row));
     const marks = items.reduce((a, x) => a + x.marks, 0);
     if (type === "mcq") {
       q.items = items.map(x => {
         const opts = [x.a, x.b, x.c, x.d];
         let ans = String(x.ans).trim().toUpperCase(); let ai = L.indexOf(ans.replace(/[^A-F]/g, "").slice(0, 1));
         if (ai < 0 && ans) ai = opts.findIndex(o => String(o).trim().toUpperCase() === ans);
-        return { q: x.text, opts, ans: ai >= 0 ? String(ai) : "" };
+        const _optPics = {};
+        ["a", "b", "c", "d"].forEach((k, oi) => { const ci = col[k] ?? col["option " + k]; pics.filter(p => p.row === x.row && p.col === ci).forEach(p => { _optPics[oi] = p.blob; }); });
+        return { q: x.text, opts, ans: ai >= 0 ? String(ai) : "", _optPics };
       });
       q.marksEach = items[0]?.marks || 1;
     } else if (type === "blanks" || type === "tf") {
@@ -57,6 +60,10 @@ function parseTemplate(rows, head) {
       q.content = items.map(x => `<p>${escH(x.text)}</p>`).join("");
       q.marks = marks; if (type === "picture") q.lines = items[0]?.lines || 4;
     }
+    // other pictures on this question's rows go with the question
+    const optCols = ["a", "b", "c", "d"].map(k => col[k] ?? col["option " + k]);
+    const rowsSet = new Set(g.rows.map(r => r.r));
+    q._pics = pics.filter(p => rowsSet.has(p.row) && !(type === "mcq" && optCols.includes(p.col))).map(p => p.blob);
     if (!q.title) q.title = { mcq: "Choose the correct option.", blanks: "Fill in the blanks.", tf: "Write T for true and F for false.", match: "Match column A with column B.", short: "Answer the following questions." }[type] || "";
     questions.push(q);
   }
@@ -90,7 +97,7 @@ function parseFree(rows, settings) {
       finish();
       let title = (first.slice(qm[0].length) + " " + cells.slice(1).map(c => c.v).join(" ")).replace(/\/\s*\d+\s*$/, "").replace(/[:\-–\s]+$/, "").trim();
       const mk = /\/\s*(\d+)/.exec(cells.map(c => c.v).join(" "));
-      q = { title, marksTotal: mk ? +mk[1] : 0, items: [], lines: 0 };
+      q = { title, marksTotal: mk ? +mk[1] : 0, items: [], lines: 0, row: row.r };
       continue;
     }
     if (!q) {   // header area: class and chapter / title
@@ -105,43 +112,57 @@ function parseFree(rows, settings) {
     if (isLineRow(cells)) { q.lines++; continue; }
     // options row: "a)  10  b)  100  c)  80"  or  "a) 10" in one cell
     if (/^\(?[a-fA-F][).:]/.test(first)) {
-      const opts = [];
+      const opts = [], optCols = [];
       let pendingLabel = false;
       for (const c of cells) {
         const v = c.v.trim();
         const m = /^\(?([a-fA-F])[).:]\s*(.*)$/.exec(v);
-        if (m) { if (m[2]) opts.push(m[2]); else { opts.push(""); pendingLabel = true; } }
+        if (m) { optCols.push(c.c); if (m[2]) opts.push(m[2]); else { opts.push(""); pendingLabel = true; } }
         else if (pendingLabel && opts.length) { opts[opts.length - 1] = v; pendingLabel = false; }
-        else opts.push(v);
+        else { optCols.push(c.c); opts.push(v); }
       }
       const it = q.items[q.items.length - 1];
-      if (it && !it.opts) it.opts = opts; else q.items.push({ q: "", opts });
+      if (it && !it.opts) Object.assign(it, { opts, optRow: row.r, optCols });
+      else q.items.push({ q: "", opts, optRow: row.r, optCols, row: row.r });
       continue;
     }
     // numbered or bulleted question line
     const nm = /^(\d+)[.)]?$/.exec(first) || /^[●•▪◦*·\-]$/.exec(first);
     const text = (nm ? cells.slice(1) : cells).map(c => c.v.trim()).join(" ").trim();
     if (!text) continue;
-    q.items.push({ q: text });
+    q.items.push({ q: text, row: row.r });
   }
   finish();
+  // pictures: on an options row → that option's picture; otherwise the question's picture
+  const firstRow = questions[0]?.row ?? Infinity;
+  for (const p of (rows.images || [])) {
+    if (p.col >= limit || p.toRow < firstRow) continue;          // the school header, or the second copy
+    const qq = [...questions].reverse().find(x => x.row <= p.toRow) || questions[0];
+    if (!qq) continue;
+    const it = qq.items.find(i => i.optRow && i.optRow >= p.row && i.optRow <= p.toRow);
+    if (it) {
+      let oi = 0; (it.optCols || []).forEach((c, k) => { if (c <= p.col) oi = k; });
+      it._optPics = it._optPics || {}; if (!it._optPics[oi]) { it._optPics[oi] = p.blob; continue; }
+    }
+    (qq._pics = qq._pics || []).push(p.blob);
+  }
   // decide each question's type from what it holds
   const out = questions.map(x => {
     const items = x.items;
     const n = items.length;
     const each = n ? (x.marksTotal && x.marksTotal % n === 0 ? x.marksTotal / n : (x.marksTotal ? 0 : 1)) : 0;
     if (items.some(i => i.opts)) {
-      return { type: "mcq", title: x.title || "Choose the correct option.", marksEach: each || 1, items: items.map(i => ({ q: blankify(i.q), opts: [...(i.opts || []), "", "", ""].slice(0, Math.max(4, (i.opts || []).length)), ans: "" })), _note: x.marksTotal && !each ? `marks ${x.marksTotal}` : "" };
+      return { type: "mcq", title: x.title || "Choose the correct option.", marksEach: each || 1, _pics: x._pics, items: items.map(i => ({ q: blankify(i.q), opts: [...(i.opts || []), "", "", ""].slice(0, Math.max(3, (i.opts || []).length)), ans: "", _optPics: i._optPics })), _note: x.marksTotal && !each ? `marks ${x.marksTotal}` : "" };
     }
     if (n && items.every(i => hasBlank(i.q))) {
-      return { type: "blanks", title: x.title || "Fill in the blanks.", marksEach: each || 1, items: items.map(i => ({ q: blankify(i.q), ans: "" })) };
+      return { type: "blanks", title: x.title || "Fill in the blanks.", marksEach: each || 1, _pics: x._pics, items: items.map(i => ({ q: blankify(i.q), ans: "" })) };
     }
     if (n) {
       const per = x.marksTotal ? Math.max(1, Math.round(x.marksTotal / n)) : 2;
       const lines = x.lines ? Math.max(1, Math.round(x.lines / n)) : 2;
-      return { type: "short", title: x.title || "Answer the following questions.", items: items.map(i => ({ q: blankify(i.q), marks: per, lines })) };
+      return { type: "short", title: x.title || "Answer the following questions.", _pics: x._pics, items: items.map(i => ({ q: blankify(i.q), marks: per, lines })) };
     }
-    return { type: "picture", title: x.title, marks: x.marksTotal || 0, lines: x.lines || 4, content: "" };
+    return { type: "picture", title: x.title, marks: x.marksTotal || 0, lines: x.lines || 4, content: "", _pics: x._pics };
   });
   return { meta, questions: out, kind: "free" };
 }

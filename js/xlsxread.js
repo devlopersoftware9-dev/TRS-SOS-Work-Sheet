@@ -20,20 +20,31 @@ async function unzip(buf) {
     files[name] = { method, csize, off };
     p += 46 + nlen + xlen + clen;
   }
-  const read = async name => {
+  const raw = name => {
     const f = files[name]; if (!f) return null;
     const ln = dv.getUint16(f.off + 26, true), lx = dv.getUint16(f.off + 28, true);
     const data = u8.subarray(f.off + 30 + ln + lx, f.off + 30 + ln + lx + f.csize);
-    if (f.method === 0) return dec.decode(data);
-    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return await new Response(stream).text();
+    return f.method === 0 ? new Blob([data]) : new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
   };
-  return { names: Object.keys(files), read };
+  const read = async name => { const b = await raw(name); return b ? await b.text() : null; };
+  const readBlob = async name => await raw(name);
+  return { names: Object.keys(files), read, readBlob };
 }
 
 const colIndex = ref => { const m = /^([A-Z]+)/.exec(ref); let n = 0; for (const ch of m[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
 const unxml = s => String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, "&");
 const texts = x => [...String(x).matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m => unxml(m[1])).join("");
+
+// path helpers for relationship targets
+const dirOf = p => p.replace(/[^/]*$/, "");
+const relsOf = p => dirOf(p) + "_rels/" + p.split("/").pop() + ".rels";
+function resolve(base, target) {
+  if (target.startsWith("/")) return target.slice(1);
+  const parts = (dirOf(base) + target).split("/"), out = [];
+  for (const x of parts) { if (x === "..") out.pop(); else if (x && x !== ".") out.push(x); }
+  return out.join("/");
+}
+const relMap = xml => { const m = {}; for (const r of String(xml || "").matchAll(/<Relationship\b([^>]*)\/?>/g)) { const id = /\bId="([^"]+)"/.exec(r[1])?.[1], t = /\bTarget="([^"]+)"/.exec(r[1])?.[1]; if (id && t) m[id] = t; } return m; };
 
 export async function readXlsx(file) {
   const z = await unzip(await file.arrayBuffer());
@@ -69,5 +80,30 @@ export async function readXlsx(file) {
     }
     if (cells.length) rows.push({ r, cells: cells.sort((a, b) => a.c - b.c) });
   }
+  // pictures placed on the sheet (rows and columns are 1-based / 0-based like the cells)
+  const images = [];
+  try {
+    const srels = relMap(await z.read(relsOf(sheetPath)));
+    for (const t of Object.values(srels).filter(t => /drawings\/drawing\d+\.xml$/.test(t))) {
+      const dPath = resolve(sheetPath, t);
+      const dxml = await z.read(dPath); if (!dxml) continue;
+      const drels = relMap(await z.read(relsOf(dPath)));
+      for (const a of dxml.matchAll(/<xdr:(twoCellAnchor|oneCellAnchor)\b[\s\S]*?<\/xdr:\1>/g)) {
+        const x = a[0];
+        if (!/<xdr:pic\b/.test(x)) continue;
+        const from = /<xdr:from>\s*<xdr:col>(\d+)<\/xdr:col>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/.exec(x);
+        const to = /<xdr:to>\s*<xdr:col>(\d+)<\/xdr:col>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/.exec(x);
+        const emb = /r:embed="([^"]+)"/.exec(x)?.[1];
+        if (!from || !emb || !drels[emb]) continue;
+        const mPath = resolve(dPath, drels[emb]);
+        const blob = await z.readBlob(mPath); if (!blob) continue;
+        const ext = (mPath.split(".").pop() || "").toLowerCase();
+        if (!["png", "jpg", "jpeg", "gif", "bmp", "webp"].includes(ext)) continue;
+        const type = ext === "jpg" ? "image/jpeg" : "image/" + ext;
+        images.push({ row: +from[2] + 1, col: +from[1], toRow: (to ? +to[2] : +from[2]) + 1, toCol: to ? +to[1] : +from[1], blob: new Blob([blob], { type }), name: mPath.split("/").pop() });
+      }
+    }
+  } catch (e) { console.warn("pictures", e); }
+  rows.images = images;
   return rows;
 }
