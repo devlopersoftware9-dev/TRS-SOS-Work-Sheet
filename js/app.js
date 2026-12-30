@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.26.0";
-import { APP_VERSION } from "./version.js?v=1.26.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.26.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.26.0";
-import { initModules } from "./module.js?v=1.26.0";
-import { initWorksheets } from "./ws.js?v=1.26.0";
-import { initBreakdowns } from "./breakdown.js?v=1.26.0";
-import { initVoice } from "./voice.js?v=1.26.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.26.0";
+import * as S from "./store.js?v=1.26.1";
+import { APP_VERSION } from "./version.js?v=1.26.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.26.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.26.1";
+import { initModules } from "./module.js?v=1.26.1";
+import { initWorksheets } from "./ws.js?v=1.26.1";
+import { initBreakdowns } from "./breakdown.js?v=1.26.1";
+import { initVoice } from "./voice.js?v=1.26.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.26.1";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -110,10 +110,11 @@ async function changeDetails(coll, id, d) {
 // Duplicate an SOS / class module for another month or class.
 // Month and class must be chosen again (they start empty), and the copy is
 // refused if a form already exists for the new details.
+// Only the Super Admin and teachers (their own work) can duplicate; Admins and Coordinators can't.
 function canDuplicate(b) {
   if (!b) return false;
-  if (isAdmin()) return true;
-  if (st.user.role === "coordinator") return false;
+  if (isSuper()) return true;
+  if (st.user.role !== "teacher") return false;
   return !b.createdBy || b.createdBy === st.user.uid;
 }
 function duplicateFlow(coll, id, d) {
