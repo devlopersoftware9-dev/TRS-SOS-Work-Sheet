@@ -1,5 +1,5 @@
 // Data layer: Firebase (Firestore + Auth) ya Demo mode (localStorage).
-import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.25.1";
+import { firebaseConfig, DEFAULT_SETTINGS, USERNAME_DOMAIN, SUPER_EMAIL } from "./config.js?v=1.26.0";
 
 const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
 let mode = "local";
@@ -447,6 +447,73 @@ export async function moveBatch(coll, id, meta) {
   Object.keys(all).filter(k => k.startsWith(id + "/")).forEach(k => { all[newId + k.slice(id.length)] = all[k]; });
   try { localStorage.setItem(IKEY, JSON.stringify(all)); } catch {}
   await deleteBatch(id, coll, `Moved to ${meta.cls} · ${meta.subject} · ${meta.month} ${meta.session}`);
+  return newId;
+}
+
+// Duplicate an SOS or class module to another month / class (/ subject / session).
+// The copy is a new draft. It is refused when a form already exists for the new
+// details (err.code "exists", or "taken" when it belongs to another teacher) or when
+// the details are the same as the original (err.code "same").
+const COPY_FIELDS = { sos: ["rows"], modules: ["lessons"], breakdowns: ["book", "project", "fields"] };
+const copyErr = (code, msg) => Object.assign(new Error(msg), { code });
+export async function copyBatch(coll, id, meta, keepOwner = false) {
+  coll = coll0(coll);
+  const newId = batchId(meta);
+  if (newId === id) throw copyErr("same", "Please choose a different month or class for the copy.");
+  const fields = COPY_FIELDS[coll] || [];
+  const pick = src => {
+    const out = {};
+    fields.forEach(k => { if (src[k] !== undefined) out[k] = JSON.parse(JSON.stringify(src[k])); });
+    return out;
+  };
+  const owner = src => keepOwner
+    ? { createdBy: src.createdBy || "", ownerEmail: src.ownerEmail || "", teacherName: src.teacherName || "" }
+    : { createdBy: currentUser?.uid || "", ownerEmail: currentUser?.email || "",
+        teacherName: currentUser?.role === "teacher" ? (currentUser?.name || src.teacherName || "") : (src.teacherName || "") };
+  const label = `${meta.cls} · ${meta.subject} · ${meta.month} (${meta.session})`;
+  if (mode === "firebase") {
+    const { F, db } = fb;
+    const src = await F.getDoc(F.doc(db, coll, id));
+    if (!src.exists()) throw new Error("The original form was not found.");
+    const data = src.data();
+    const ref = F.doc(db, coll, newId);
+    try {
+      await F.runTransaction(db, async tx => {
+        const there = await tx.get(ref);
+        if (there.exists()) throw copyErr("exists", `A form for ${label} already exists.`);
+        tx.set(ref, {
+          ...meta, ...owner(data), ...pick(data), status: "draft", copiedFrom: id,
+          createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp(), updatedBy: currentUser?.uid || ""
+        });
+      });
+    } catch (e) {
+      if (e.code === "permission-denied") throw copyErr("taken", `A form for ${label} has already been created by another teacher.`);
+      noteError(e); if (lastError === "quota") throw new Error(QUOTA_MSG);
+      throw e;
+    }
+    if (coll === "modules") {
+      const imgs = await F.getDocs(F.collection(db, coll, id, "images"));
+      for (let i = 0; i < imgs.docs.length; i += 400) {
+        const b = F.writeBatch(db);
+        imgs.docs.slice(i, i + 400).forEach(d => b.set(F.doc(db, coll, newId, "images", d.id), d.data()));
+        await b.commit();
+      }
+    }
+    return newId;
+  }
+  const d = ldb(), c = lcoll(d, coll);
+  const src = c[id];
+  if (!src) throw new Error("The original form was not found.");
+  if (c[newId]) {
+    if (currentUser?.role === "teacher" && c[newId].createdBy && c[newId].createdBy !== currentUser.uid)
+      throw copyErr("taken", `A form for ${label} has already been created by another teacher.`);
+    throw copyErr("exists", `A form for ${label} already exists.`);
+  }
+  c[newId] = { ...meta, ...owner(src), ...pick(src), status: "draft", copiedFrom: id, createdAt: Date.now(), updatedAt: Date.now() };
+  lsave(d);
+  const all = JSON.parse(localStorage.getItem(IKEY) || "{}");
+  Object.keys(all).filter(k => k.startsWith(id + "/")).forEach(k => { all[newId + k.slice(id.length)] = all[k]; });
+  try { localStorage.setItem(IKEY, JSON.stringify(all)); } catch {}
   return newId;
 }
 

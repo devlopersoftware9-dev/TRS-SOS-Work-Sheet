@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.25.1";
-import { APP_VERSION } from "./version.js?v=1.25.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.25.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.25.1";
-import { initModules } from "./module.js?v=1.25.1";
-import { initWorksheets } from "./ws.js?v=1.25.1";
-import { initBreakdowns } from "./breakdown.js?v=1.25.1";
-import { initVoice } from "./voice.js?v=1.25.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.25.1";
+import * as S from "./store.js?v=1.26.0";
+import { APP_VERSION } from "./version.js?v=1.26.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.26.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.26.0";
+import { initModules } from "./module.js?v=1.26.0";
+import { initWorksheets } from "./ws.js?v=1.26.0";
+import { initBreakdowns } from "./breakdown.js?v=1.26.0";
+import { initVoice } from "./voice.js?v=1.26.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.26.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -103,6 +103,64 @@ async function changeDetails(coll, id, d) {
         else if (coll === "worksheets") W().openWorksheet(newId);
         else { st.bdOpen = meta; go("bnew"); }
       } catch (e) { btn.disabled = false; btn.textContent = "Save changes"; toast(e.message, "err"); }
+    };
+  });
+}
+
+// Duplicate an SOS / class module for another month or class.
+// Month and class must be chosen again (they start empty), and the copy is
+// refused if a form already exists for the new details.
+function canDuplicate(b) {
+  if (!b) return false;
+  if (isAdmin()) return true;
+  if (st.user.role === "coordinator") return false;
+  return !b.createdBy || b.createdBy === st.user.uid;
+}
+function duplicateFlow(coll, id, d) {
+  if (!canDuplicate(d)) return;
+  const s = st.settings;
+  const what = coll === "sos" ? "SOS" : "module", a = coll === "sos" ? "An" : "A";
+  const sel = (name, label, list, val, req) => {
+    const names = visible(list); if (val && !names.includes(val)) names.push(val);
+    return `<label><span>${label}${req ? ' <span class="req">*</span>' : ""}</span><select name="${name}" required>
+      <option value="" disabled ${val ? "" : "selected"}>Select ${label.toLowerCase()}</option>
+      ${names.map(n => `<option ${n === val ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
+  };
+  modal(`<h3>Duplicate ${what}</h3>
+    <p class="muted">Make a copy of <b>${esc(d.cls)} · ${esc(d.subject)} · ${esc(d.month)}</b> with everything written in it. Choose the new month and class, then update what is different.</p>
+    <form id="dupForm" class="grid-2">
+      ${sel("session", "Session", s.sessions, d.session)}
+      ${sel("subject", coll === "sos" ? "Subject" : "Module (subject)", s.subjects, d.subject)}
+      ${sel("month", "Month", s.months, "", true)}
+      ${sel("cls", "Class", s.classes, "", true)}
+    </form>
+    <p class="dup-msg" id="dupMsg" hidden></p>
+    <div class="modal-actions"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Duplicate</button></div>`, c => {
+    const msg = t => { const m = c.querySelector("#dupMsg"); m.innerHTML = t; m.hidden = !t; };
+    c.querySelector("[data-x]").onclick = closeModal;
+    c.querySelectorAll("select").forEach(el => el.onchange = () => msg(""));
+    c.querySelector("[data-ok]").onclick = async () => {
+      const meta = Object.fromEntries(new FormData(c.querySelector("#dupForm")));
+      if (!meta.session || !meta.subject || !meta.month || !meta.cls) return msg("Please select the month and class for the copy.");
+      if (["session", "month", "cls", "subject"].every(k => meta[k] === d[k]))
+        return msg(`This is the same month and class as the original. Please choose a different month or class.`);
+      const btn = c.querySelector("[data-ok]"); btn.disabled = true; btn.textContent = "Copying…";
+      try {
+        if (coll === "sos" && st.batchId === id) await flushSave();
+        if (coll === "modules") await M().flush();
+        const keepOwner = isSuper() && d.createdBy && d.createdBy !== st.user.uid;
+        const newId = await S.copyBatch(coll, id, meta, keepOwner);
+        closeModal();
+        toast("Copy created ✓ Please update it for " + meta.month, "ok");
+        if (coll === "sos") openBatch(newId); else M().openModule(newId);
+      } catch (e) {
+        btn.disabled = false; btn.textContent = "Duplicate";
+        const lbl = `<b>${esc(meta.cls)} · ${esc(meta.subject)} · ${esc(meta.month)} ${esc(meta.session)}</b>`;
+        if (e.code === "same") return msg(esc(e.message));
+        if (e.code === "taken") return msg(`${a} ${what} for ${lbl} has already been created by another teacher. Please choose a different month or class, or contact the Admin.`);
+        if (e.code === "exists") return msg(`${a} ${what} for ${lbl} already exists. Open that one from the Saved list, or choose a different month or class.`);
+        console.error(e); msg("Could not copy: " + esc(e.message || e));
+      }
     };
   });
 }
@@ -205,7 +263,7 @@ window.addEventListener("pagehide", flushAll);
 
 // ------------------------------------------------------------------ class modules
 let _M = null;
-const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible }));
+const M = () => _M || (_M = initModules({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, duplicateFlow, canDuplicate, statusBadge, visible }));
 let _W = null;
 const W = () => _W || (_W = initWorksheets({ $, $$, esc, toast, modal, closeModal, confirmBox, go, st, isAdmin, isStaff, isSuper, canDelete, canAssign, assignFlow, changeDetails, statusBadge, visible }));
 let _B = null;
@@ -626,6 +684,7 @@ function renderEditor(keepScroll) {
     <div class="ab-inner">
       <button class="btn ghost" id="backBtn">← Back</button>
       <div class="ab-right">
+        ${canDuplicate(b) ? `<button class="btn ghost" id="dupBtn" title="Copy this SOS to another month or class">⧉ Duplicate</button>` : ""}
         <button class="btn ghost" id="previewBtn">🖨 Print</button>
         ${editable ? `<button class="btn primary" id="submitBtn">${b.status === "draft" ? "Submit" : "Re-submit"}</button>` : ""}
       </div>
@@ -658,6 +717,7 @@ function bindEditor() {
 
   $("#backBtn").onclick = async () => { await flushSave(); go("list"); };
   if ($("#chgDetails")) $("#chgDetails").onclick = () => changeDetails("sos", st.batchId, st.batch);
+  if ($("#dupBtn")) $("#dupBtn").onclick = () => duplicateFlow("sos", st.batchId, st.batch);
   $("#previewBtn").onclick = async () => { await flushSave(); openPreview(st.batch, st.batchId); };
   $("#submitBtn") && ($("#submitBtn").onclick = submitFlow);
 }
@@ -857,6 +917,7 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
+          ${canDuplicate(b) ? `<button class="btn sm ghost" data-dup title="Copy this SOS to another month or class">⧉ Duplicate</button>` : ""}
           ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
           ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
         </div>
@@ -881,6 +942,7 @@ function renderList() {
     const id = item.dataset.id;
     const b = all.find(x => x.id === id);
     if (e.target.closest("[data-print]")) return openPreview(b, id);
+    if (e.target.closest("[data-dup]")) return duplicateFlow("sos", id, b);
     if (e.target.closest("[data-assign]")) return assignFlow("sos", id, b);
     if (e.target.closest("[data-del]")) {
         if (!canDelete()) return;
