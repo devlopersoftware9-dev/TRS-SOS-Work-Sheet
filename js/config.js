@@ -90,6 +90,7 @@ export const DEFAULT_SETTINGS = {
     { key: "diaryCw", label: "Diary: CW", type: "text", show: true, builtin: true },
     { key: "diaryHw", label: "Diary: HW", type: "text", show: true, builtin: true }
   ],
+  moduleLessonTime: "35 minutes",   // Class Module: time filled in for each new lesson
   // ---------------- Breakdown (Super Admin can rename, add, hide and reorder)
   breakdown: {
     monthTitle: "Monthly Breakdown",

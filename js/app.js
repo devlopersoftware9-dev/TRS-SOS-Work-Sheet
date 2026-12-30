@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.25.0";
-import { APP_VERSION } from "./version.js?v=1.25.0";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.25.0";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.25.0";
-import { initModules } from "./module.js?v=1.25.0";
-import { initWorksheets } from "./ws.js?v=1.25.0";
-import { initBreakdowns } from "./breakdown.js?v=1.25.0";
-import { initVoice } from "./voice.js?v=1.25.0";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.25.0";
+import * as S from "./store.js?v=1.25.1";
+import { APP_VERSION } from "./version.js?v=1.25.1";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.25.1";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.25.1";
+import { initModules } from "./module.js?v=1.25.1";
+import { initWorksheets } from "./ws.js?v=1.25.1";
+import { initBreakdowns } from "./breakdown.js?v=1.25.1";
+import { initVoice } from "./voice.js?v=1.25.1";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.25.1";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -1076,6 +1076,7 @@ function renderSettings() {
           <label>School name (shown at the top of the print)<input data-k="schoolName" value="${esc(s.schoolName)}"></label>
           <label>Weeks per month<input type="number" min="1" max="6" data-k="weeks" value="${s.weeks}"></label>
           <label>Units per week<input type="number" min="1" max="12" data-k="unitsPerWeek" value="${s.unitsPerWeek}"></label>
+          <label>Class Module: time for each new lesson<input data-k="moduleLessonTime" value="${esc(s.moduleLessonTime || "35 minutes")}" placeholder="e.g. 40 minutes"><small class="hint">Used for new lessons only. Lessons already saved keep their time.</small></label>
         </div>
         <label class="tgl"><input type="checkbox" data-k="printEmptyRows" ${s.printEmptyRows ? "checked" : ""}> Show empty units in the print (as in the standard format)</label>
         <label class="tgl"><input type="checkbox" data-k="printTeacherName" ${s.printTeacherName ? "checked" : ""}> Show the teacher's name on the print</label>
