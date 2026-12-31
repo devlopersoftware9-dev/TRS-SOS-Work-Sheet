@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.26.1";
-import { APP_VERSION } from "./version.js?v=1.26.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.26.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.26.1";
-import { initModules } from "./module.js?v=1.26.1";
-import { initWorksheets } from "./ws.js?v=1.26.1";
-import { initBreakdowns } from "./breakdown.js?v=1.26.1";
-import { initVoice } from "./voice.js?v=1.26.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.26.1";
+import * as S from "./store.js?v=1.27.0";
+import { APP_VERSION } from "./version.js?v=1.27.0";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.27.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.0";
+import { initModules } from "./module.js?v=1.27.0";
+import { initWorksheets } from "./ws.js?v=1.27.0";
+import { initBreakdowns } from "./breakdown.js?v=1.27.0";
+import { initVoice } from "./voice.js?v=1.27.0";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.27.0";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -980,7 +980,12 @@ function openPreview(b, id) {
     c.classList.add("wide");
     const draw = async () => {
       const opts = { printEmptyRows: $("#pvEmpty").checked };
-      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); await document.fonts.ready; } catch {}
+      try {
+        // fonts first (and the Urdu font when there is Urdu), so the cells are measured with the real letters
+        const f = [document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')];
+        if (/[\u0600-\u06FF]/.test(JSON.stringify(b.rows || {}))) f.push(document.fonts.load('400 12px "SOS Print"', "اردو"), document.fonts.load('700 12px "SOS Print"', "اردو"));
+        await Promise.all(f); await document.fonts.ready;
+      } catch {}
       if (!$("#pvScale")) return;
       $("#pvScale").innerHTML = renderSheet(b, st.settings, opts);
       fitSheet($("#pvScale .a4"));

@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.26.1";
-import { printedOn } from "./print.js?v=1.26.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.26.1";
+import * as S from "./store.js?v=1.27.0";
+import { printedOn } from "./print.js?v=1.27.0";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.0";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];

@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.26.1";
-import { createEditor, sanitize } from "./richtext.js?v=1.26.1";
+import * as S from "./store.js?v=1.27.0";
+import { createEditor, sanitize } from "./richtext.js?v=1.27.0";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -300,7 +300,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.26.1").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.0").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -461,14 +461,21 @@ export function initModules(ctx) {
         <button class="btn ghost" data-x>Close</button>
         <button class="btn primary" id="mpPrint" disabled>🖨 Print / Save PDF</button>
       </div></div>
-      <p class="hint" style="margin:0 0 .6rem">For double-sided printing choose <b>Print on both sides</b> (or <b>Two-sided</b>) in the print window. The header and footer repeat on every page.</p>
+      <p class="hint" style="margin:0 0 .6rem">In the print window choose paper <b>A4</b> and margins <b>None</b>. For double-sided printing choose <b>Print on both sides</b>.</p>
       <div class="pv-wrap mpv"><div class="loading">Preparing pictures…</div></div>`, async c => {
       c.classList.add("wide");
       c.querySelector("[data-x]").onclick = () => { c.classList.remove("wide"); closeModal(); };
+      try {
+        const f = [document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')];
+        if (/[\u0600-\u06FF]/.test(JSON.stringify(d.lessons || {}))) f.push(document.fonts.load('400 12px "SOS Print"', "اردو"), document.fonts.load('700 12px "SOS Print"', "اردو"));
+        await Promise.all(f);
+      } catch {}
       const html = await buildModuleHTML(d, id);
-      try { await Promise.all([document.fonts.load('400 12px "SOS Print"'), document.fonts.load('700 12px "SOS Print"')]); } catch {}
       const wrap = c.querySelector(".mpv"); if (!wrap) return;
-      const draw = () => { wrap.innerHTML = `<div class="mdoc-screen">${html($("#mpBlank").checked)}</div>`; };
+      const draw = () => {
+        wrap.innerHTML = `<div class="m-zoom">${html($("#mpBlank").checked)}</div>`;
+        wrap.firstElementChild.style.zoom = Math.min(1, (wrap.clientWidth - 24) / 794);
+      };
       draw();
       $("#mpBlank").onchange = draw;
       $("#mpPrint").disabled = false;
@@ -501,22 +508,28 @@ export function initModules(ctx) {
     const year = esc(d.session);
     const sigs = s.moduleSignatures.filter(x => x.show);
     const textVal = (l, key) => String(l[key] || "").trim();
-    const body = lessons.map((l, i) => {
-      const parts = secs.filter(sec => !["topic", "time", "diaryCw", "diaryHw"].includes(sec.key)).map(sec => {
-        if (sec.type === "text") { const v = textVal(l, sec.key); return v ? `<div class="m-sec m-sec-t"><span class="m-h">${esc(sec.label)}:</span> ${esc(v)}</div>` : ""; }
-        const h = richOut[l.id + "." + sec.key]; return h ? `<div class="m-sec"><div class="m-h">${esc(sec.label)}</div><div class="m-rich">${h}</div></div>` : "";
-      }).join("");
+    // The lessons as small blocks, so pages can be filled exactly (a heading never ends a page)
+    const units = [];
+    const add = (h, kn = false) => units.push({ h, kn });
+    const blocksOf = html => { const t = document.createElement("div"); t.innerHTML = html; return [...t.childNodes].map(n => n.nodeType === 1 ? n.outerHTML : String(n.textContent || "").trim() ? `<p>${esc(n.textContent)}</p>` : "").filter(Boolean); };
+    lessons.forEach((l, i) => {
       const lbl = k => esc((secs.find(x => x.key === k) || {}).label || k);
       const cw = secs.some(x => x.key === "diaryCw") ? textVal(l, "diaryCw") : "", hw = secs.some(x => x.key === "diaryHw") ? textVal(l, "diaryHw") : "";
       const time = secs.some(x => x.key === "time") ? textVal(l, "time") : "";
-      return `<article class="m-lesson">
-        <div class="m-lbar"><span>Week: <b>${pad(l.week || 1)}</b></span><span>Lesson ${i + 1}</span><span>Period: <b>${esc(l.period || "—")}</b></span></div>
-        ${secs.some(x => x.key === "topic") ? `<div class="m-topic"><span class="m-h">${lbl("topic")}:</span> ${esc(textVal(l, "topic") || "—")}</div>` : ""}
-        ${time ? `<div class="m-sec m-sec-t"><span class="m-h">${lbl("time")}:</span> ${esc(time)}</div>` : ""}
-        ${parts}
-        ${cw || hw ? `<div class="m-diary"><div class="m-h">Diary</div>${cw ? `<div><b>CW:</b> ${esc(cw)}</div>` : ""}${hw ? `<div><b>HW:</b> ${esc(hw)}</div>` : ""}</div>` : ""}
-      </article>`;
-    }).join("") || `<p class="muted">No lessons yet.</p>`;
+      add(`<div class="m-lbar"><span>Week: <b>${pad(l.week || 1)}</b></span><span>Lesson ${i + 1}</span><span>Period: <b>${esc(l.period || "—")}</b></span></div>`, true);
+      if (secs.some(x => x.key === "topic")) add(`<div class="m-topic"><span class="m-h">${lbl("topic")}:</span> ${esc(textVal(l, "topic") || "—")}</div>`, true);
+      if (time) add(`<div class="m-sec m-sec-t"><span class="m-h">${lbl("time")}:</span> ${esc(time)}</div>`);
+      secs.filter(sec => !["topic", "time", "diaryCw", "diaryHw"].includes(sec.key)).forEach(sec => {
+        if (sec.type === "text") { const v = textVal(l, sec.key); if (v) add(`<div class="m-sec m-sec-t"><span class="m-h">${esc(sec.label)}:</span> ${esc(v)}</div>`); return; }
+        const h = richOut[l.id + "." + sec.key]; if (!h) return;
+        add(`<div class="m-sec m-sec-h"><div class="m-h">${esc(sec.label)}</div></div>`, true);
+        blocksOf(h).forEach(b => add(`<div class="m-rich">${b}</div>`));
+      });
+      if (cw || hw) add(`<div class="m-diary"><div class="m-h">Diary</div>${cw ? `<div><b>CW:</b> ${esc(cw)}</div>` : ""}${hw ? `<div><b>HW:</b> ${esc(hw)}</div>` : ""}</div>`);
+      units[units.length - 1].kn = false;
+      units[units.length - 1].h = units[units.length - 1].h.replace(/^<div class="/, '<div class="m-lend ');
+    });
+    if (!units.length) add(`<p class="muted">No lessons yet.</p>`);
 
     const cover = `<section class="m-cover">
       <table class="m-cmeta">
@@ -536,24 +549,46 @@ export function initModules(ctx) {
       </div>
     </section>`;
 
-    return blankBack => `<div class="mdoc">
-      <div class="m-hdr"><span>${esc(s.moduleHeaderName || s.schoolName)}</span><span>Year ${year}</span></div>
-      <div class="m-ftr"><b>${esc(cv.resolution)} ${year}</b><span>${esc(cv.motto)}</span></div>
-      <table class="m-frame"><thead><tr><td><div class="m-sp-top"></div></td></tr></thead>
-        <tfoot><tr><td><div class="m-sp-bot"></div></td></tr></tfoot>
-        <tbody><tr><td class="m-content">
-          ${cover}
-          ${blankBack ? `<div class="m-blank"></div>` : ""}
-          ${body}
-        </td></tr></tbody></table>
-    </div>`;
+    // Every page is drawn complete with its own header and footer bars, and the text
+    // area is filled block by block, so text can never run under the footer.
+    const hdr = `<div class="m-hdr"><span>${esc(s.moduleHeaderName || s.schoolName)}</span><span>Year ${year}</span></div>`;
+    const ftr = `<div class="m-ftr"><b>${esc(cv.resolution)} ${year}</b><span>${esc(cv.motto)}</span></div>`;
+    const page = inner => `<div class="m-page">${hdr}<div class="m-pc">${inner}</div>${ftr}</div>`;
+    const pages = await paginateBlocks(units);
+    return blankBack => `<div class="mdoc mdoc-pages">${page(cover)}${blankBack ? page("") : ""}${pages.map(page).join("")}</div>`;
+  }
+
+  async function paginateBlocks(units) {
+    const box = document.createElement("div");
+    box.className = "mdoc m-measure";
+    box.innerHTML = `<div class="m-pc"></div>`;
+    document.body.appendChild(box);
+    const pc = box.firstElementChild;
+    try { await Promise.all([...pc.ownerDocument.fonts].length ? [document.fonts.ready] : []); } catch {}
+    const imgs = units.flatMap(u => [...u.h.matchAll(/<img[^>]+src="([^"]+)"/g)].map(m => m[1]));
+    await Promise.all(imgs.map(src => new Promise(r => { const i = new Image(); i.onload = i.onerror = r; i.src = src; })));
+    const pages = []; let cur = [];
+    const fits = () => pc.scrollHeight <= pc.clientHeight + 1;
+    for (const u of units) {
+      pc.insertAdjacentHTML("beforeend", u.h);
+      if (fits() || !cur.length) { cur.push(u); continue; }
+      pc.lastElementChild.remove();
+      const carry = [];
+      while (cur.length > 1 && cur[cur.length - 1].kn) carry.unshift(cur.pop());
+      pages.push(cur);
+      cur = [...carry, u];
+      pc.innerHTML = cur.map(x => x.h).join("");
+    }
+    if (cur.length) pages.push(cur);
+    box.remove();
+    return pages.map(p => p.map(u => u.h).join(""));
   }
 
   async function wordExport(d, id) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.26.1");
+      const { buildModuleDocx } = await import("./docx.js?v=1.27.0");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

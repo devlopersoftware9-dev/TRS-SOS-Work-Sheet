@@ -5,10 +5,10 @@
 @font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-Italic.woff) format("woff"); font-weight: 400; font-style: italic; font-display: block; }
 @font-face { font-family: "SOS Print"; src: url(../fonts/Carlito-BoldItalic.woff) format("woff"); font-weight: 700; font-style: italic; font-display: block; }
 /* Urdu in every print: Jameel Noori Nastaleeq (used only for Urdu letters; downloaded only when Urdu is printed) */
-@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
-@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
-@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
-@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: italic; font-display: block; size-adjust: 125%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: block; size-adjust: 100%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: block; size-adjust: 100%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: normal; font-display: block; size-adjust: 100%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
+@font-face { font-family: "SOS Print"; src: url(../fonts/JameelNooriNastaleeq.woff2) format("woff2"); font-weight: 700; font-style: italic; font-display: block; size-adjust: 100%; ascent-override: 80%; descent-override: 42%; line-gap-override: 0%; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200F; }
 :root {
   --navy: #14284b;
   --navy-2: #1e3a6b;
@@ -504,11 +504,8 @@ body[data-view=editor] .install-bar, body[data-view=meditor] .install-bar, body[
   html, body { background: #fff !important; margin: 0; }
   #app, .modal, .toast, .upd-bar { display: none !important; }
   #printRoot { display: block !important; }
-  #printRoot.mod .mdoc .m-hdr { position: fixed; top: 7.6mm; left: 7.6mm; right: 7.6mm; }
-  #printRoot.mod .mdoc .m-ftr { position: fixed; bottom: 7.6mm; left: 7.6mm; right: 7.6mm; }
-  #printRoot.mod .m-sp-top { height: 23.6mm; }
-  #printRoot.mod .m-sp-bot { height: 24.6mm; }
-  #printRoot.mod .m-content { padding: 0 11mm; }
+  #printRoot.mod .m-page { box-shadow: none; margin: 0; break-after: page; }
+  #printRoot.mod .m-page:last-child { break-after: auto; }
   #printRoot.wsp .ws-sheet.land { page: wsland; break-after: page; }
   #printRoot.wsp .ws-sheet.single { page: wsa5; break-after: page; }
   #printRoot.wsp .ws-sheet:last-child { break-after: auto; }
@@ -775,3 +772,22 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .w-op.has-img b { order: 0; }
 .w-oimg { height: 17mm; max-width: 100%; object-fit: contain; }
 .chg-btn { margin-top: .35rem; }
+
+/* ---- Class Module pages (v1.27): each A4 page has its own header and footer ---- */
+.m-zoom { display: flex; flex-direction: column; align-items: center; gap: 6mm; padding: 2mm 0 6mm; }
+.mdoc-pages { background: transparent; }
+.m-page { position: relative; width: 210mm; height: 297mm; overflow: hidden; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,.18); }
+.m-zoom .m-page + .m-page { margin-top: 6mm; }
+.m-page .m-hdr { position: absolute; top: 7.6mm; left: 7.6mm; right: 7.6mm; }
+.m-page .m-ftr { position: absolute; bottom: 7.6mm; left: 7.6mm; right: 7.6mm; }
+.m-page .m-pc, .m-measure .m-pc { position: absolute; top: 23.6mm; bottom: 24.6mm; left: 14mm; right: 14mm; overflow: hidden; }
+.m-measure { position: fixed; left: -10000px; top: 0; width: 210mm; height: 297mm; visibility: hidden; }
+.m-page .m-cover { min-height: 0; height: 100%; break-after: auto; page-break-after: auto; }
+.m-pc .m-sec-h { margin: 0; }
+.m-pc .m-sec-h > .m-h { margin: 3.5mm 0 1mm; }
+.m-pc .m-rich { margin: 0; }
+.m-pc .m-lend { margin-bottom: 7mm; }
+
+/* worksheet header: class stays on one line; a long subject/title wraps on its own side */
+.w-hr .w-cls { white-space: nowrap; flex: none; }
+.w-hr .w-subj { flex: 1 1 auto; min-width: 0; text-align: right; }
