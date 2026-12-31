@@ -791,3 +791,5 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 /* worksheet header: class stays on one line; a long subject/title wraps on its own side */
 .w-hr .w-cls { white-space: nowrap; flex: none; }
 .w-hr .w-subj { flex: 1 1 auto; min-width: 0; text-align: right; }
+.p-grid .cell[dir="rtl"] { text-align: right; }
+.p-grid .cell[dir="rtl"] > span { unicode-bidi: plaintext; }

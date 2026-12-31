@@ -31,7 +31,7 @@ export function renderSheet(b, s, opts = {}) {
         if (c.key === "unit") return `<td class="c-unit"><div class="cell"><span>${u}</span></div></td>`;
         // Day & Date is left blank for teachers to fill in by hand
         if (c.key === "date") return `<td class="c-date"><div class="cell"></div></td>`;
-        return `<td class="c-text"><div class="cell"><span>${nl(r[c.key])}</span></div></td>`;
+        return `<td class="c-text"><div class="cell"${isRtl(r[c.key]) ? ' dir="rtl"' : ""}><span>${nl(r[c.key])}</span></div></td>`;
       }).join("") + `</tr>`;
     });
   }
@@ -74,6 +74,12 @@ export function printedOn(d = new Date()) {
 // Fit on one A4 page:
 // 1) All rows get equal height; spare page space is shared between rows.
 // 2) One font size for the whole table, small enough for every cell to fit its row.
+// Urdu text (first letter Urdu) starts from the right side of the cell
+function isRtl(t) {
+  for (const ch of String(t || "")) { if (/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(ch)) return true; if (/[A-Za-z]/.test(ch)) return false; }
+  return false;
+}
+
 export function fitSheet(page) {
   if (!page) return;
   const sheet = page.querySelector(".sheet");
