@@ -1,7 +1,7 @@
 // Worksheets: question papers with Q#1, Q#2 … (MCQs, blanks, true/false,
 // match the columns, written answers with lines, picture questions, passages).
-import * as S from "./store.js?v=1.27.2";
-import { createEditor, sanitize, compressImage } from "./richtext.js?v=1.27.2";
+import * as S from "./store.js?v=1.27.3";
+import { createEditor, sanitize, compressImage } from "./richtext.js?v=1.27.3";
 
 const COLL = "worksheets";
 export const QTYPES = {
@@ -325,7 +325,7 @@ export function initWorksheets(ctx) {
     const qid = card.dataset.qid, host = card.querySelector(".rte-host");
     if (!host || ws.editors[qid]) return;
     const q = ws.doc.questions[qid];
-    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.2").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
+    if (!ed) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(q.content || "") || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.3").then(m => m.hydrateImages(host, id => S.getImage(ws.id, id, COLL))); return; }
     ws.editors[qid] = createEditor(host, {
       html: q.content || "", placeholder: q.type === "picture" ? "Paste or upload the picture here (🖼 Picture), and add any text…" : "Write or paste the passage or instructions here…",
       getImage: id => S.getImage(ws.id, id, COLL), putImage: (url, info) => S.putImage(ws.id, url, info, COLL),
@@ -437,8 +437,8 @@ export function initWorksheets(ctx) {
 
   // ---------------------------------------------------------------- Excel import
   async function downloadTemplate() {
-    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.27.2");
-    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.27.2");
+    const { buildXlsx, downloadBlob } = await import("./xlsx.js?v=1.27.3");
+    const { TEMPLATE_HEAD } = await import("./wsimport.js?v=1.27.3");
     const rows = [TEMPLATE_HEAD,
       [1, "MCQ", "Choose the correct answer.", "1 rupee = ____ paise", "10", "100", "80", "", "B", 1, ""],
       [1, "MCQ", "", "The national currency of Pakistan is ____.", "Riyal", "Rupee", "Pound", "", "B", 1, ""],
@@ -459,7 +459,7 @@ export function initWorksheets(ctx) {
       if (!/\.xlsx$/i.test(f.name)) return toast("Please choose an Excel .xlsx file (Save As → Excel Workbook).", "err");
       let res;
       try {
-        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.27.2"), import("./wsimport.js?v=1.27.2")]);
+        const [{ readXlsx }, { parseImport }] = await Promise.all([import("./xlsxread.js?v=1.27.3"), import("./wsimport.js?v=1.27.3")]);
         res = parseImport(await readXlsx(f), st.settings);
       } catch (e) { console.error(e); return toast("Couldn't read this file: " + e.message, "err"); }
       if (!res.questions.length) return toast("No questions found. Start each question with \"Q # 1\", or use the Excel template.", "err");
@@ -733,7 +733,6 @@ export function initWorksheets(ctx) {
           const pos = i => String.fromCharCode(97 + order.findIndex(o => o.i === i));
           let inner = `<table class="w-match"><thead><tr><th></th><th>Column A</th><th></th><th>Column B</th>${key ? "<th>Answer</th>" : ""}</tr></thead><tbody>${items.map((it, i) =>
             `<tr><td>${i + 1}.</td><td>${esc(it.a)}</td><td>${String.fromCharCode(97 + i)})</td><td>${esc(order[i]?.t || "")}</td>${key ? `<td class="w-key">${i + 1} → ${pos(i)}</td>` : ""}</tr>`).join("")}</tbody></table>`;
-          if (!key) inner += `<div class="w-it"><b>Answers:</b> ${items.map((_, i) => `${i + 1} → ____`).join("&nbsp;&nbsp; ")}</div>`;
           add(`<div class="w-keep">${inner}</div>`);
         }
         if (q.type === "short") items.forEach((it, i) => add(`<div class="w-it w-short"><div class="w-qrow"><b>${i + 1}. ${esc(it.q)}</b>${+it.marks ? `<span class="w-m">/${it.marks}</span>` : ""}</div>${lines(it.lines)}</div>`));
@@ -750,7 +749,7 @@ export function initWorksheets(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildWorksheetDocx } = await import("./docx.js?v=1.27.2");
+      const { buildWorksheetDocx } = await import("./docx.js?v=1.27.3");
       const blob = await buildWorksheetDocx(d, st.settings, imgId => S.getImage(id, imgId, COLL), { qSorted, qMarks, totalMarks, matchOrder, filledItems, L });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

@@ -1,7 +1,7 @@
 // Word (.docx) export of a Class Module — same layout as the printed module:
 // header and footer bars on every page, cover page, then the lessons.
-import { zip } from "./xlsx.js?v=1.27.2";
-import { sanitize } from "./richtext.js?v=1.27.2";
+import { zip } from "./xlsx.js?v=1.27.3";
+import { sanitize } from "./richtext.js?v=1.27.3";
 
 const NAVY = "1D4F6E", BAR = "3B3F45", GREY = "5B6168", INK = "1F2328";
 const PAGE_W = 11906, PAGE_H = 16838, MAR_LR = 680;          // A4, twips
@@ -367,7 +367,6 @@ export async function buildWorksheetDocx(d, s, getImage, h) {
       const hdr = cell(emptyP(), { w: w1 }) + cell(para(run("Column A", { b: true }), { after: 0 }), { w: w2 }) + cell(emptyP(), { w: w1 }) + cell(para(run("Column B", { b: true }), { after: 0 }), { w: colW - 2 * w1 - w2 });
       const rows = [hdr, ...items.map((it, i) => cell(para(run(`${i + 1}.`), { after: 0 }), { w: w1 }) + cell(para(run(it.a || ""), { after: 0 }), { w: w2 }) + cell(para(run(String.fromCharCode(97 + i) + ")"), { after: 0 }), { w: w1 }) + cell(para(run(order[i]?.t || ""), { after: 0 }), { w: colW - 2 * w1 - w2 }))];
       out += table(rows, [w1, w2, w1, colW - 2 * w1 - w2], { bc: "999999" }) + emptyP(60);
-      out += para(run("Answers: ", { b: true }) + run(items.map((_, i) => `${i + 1} → ____`).join("    ")), { after: 80 });
     }
     if (q.type === "short") items.forEach((it, i) => {
       out += tp(run(`${i + 1}. ${it.q || ""}`, { b: true }) + (+it.marks ? TAB + run("/" + it.marks, { b: true }) : ""), { after: 20, keepNext: true });
