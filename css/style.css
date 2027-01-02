@@ -798,3 +798,5 @@ hr.sep { border: 0; border-top: 1px solid var(--line); margin: 1.2rem 0 .2rem; }
 .ab-inner { flex-wrap: wrap; align-items: center; }
 .ab-right { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .pdf-hint { margin: -.2rem 0 .6rem; background: #eef4ff; border: 1px solid #cfe0ff; border-radius: 8px; padding: .45rem .7rem; }
+
+.m-page .m-pno { position: absolute; bottom: 2.2mm; left: 0; right: 0; text-align: center; font-family: "SOS Print", Calibri, Carlito, sans-serif; font-size: 8pt; color: #666; line-height: 1; }

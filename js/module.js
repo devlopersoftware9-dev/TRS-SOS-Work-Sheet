@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.27.3";
-import { createEditor, sanitize } from "./richtext.js?v=1.27.3";
+import * as S from "./store.js?v=1.27.4";
+import { createEditor, sanitize } from "./richtext.js?v=1.27.4";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -300,7 +300,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.3").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.4").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -553,9 +553,12 @@ export function initModules(ctx) {
     // area is filled block by block, so text can never run under the footer.
     const hdr = `<div class="m-hdr"><span>${esc(s.moduleHeaderName || s.schoolName)}</span><span>Year ${year}</span></div>`;
     const ftr = `<div class="m-ftr"><b>${esc(cv.resolution)} ${year}</b><span>${esc(cv.motto)}</span></div>`;
-    const page = inner => `<div class="m-page">${hdr}<div class="m-pc">${inner}</div>${ftr}</div>`;
+    const page = (inner, no, n) => `<div class="m-page">${hdr}<div class="m-pc">${inner}</div>${ftr}${no ? `<div class="m-pno">Page ${no} of ${n}</div>` : ""}</div>`;
     const pages = await paginateBlocks(units);
-    return blankBack => `<div class="mdoc mdoc-pages">${page(cover)}${blankBack ? page("") : ""}${pages.map(page).join("")}</div>`;
+    return blankBack => {
+      const off = blankBack ? 2 : 1, n = pages.length + off;
+      return `<div class="mdoc mdoc-pages">${page(cover, 1, n)}${blankBack ? page("", 0, n) : ""}${pages.map((p, i) => page(p, i + 1 + off, n)).join("")}</div>`;
+    };
   }
 
   async function paginateBlocks(units) {
@@ -588,7 +591,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.27.3");
+      const { buildModuleDocx } = await import("./docx.js?v=1.27.4");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
