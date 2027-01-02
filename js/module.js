@@ -1,6 +1,6 @@
 // Class Module (lesson plans): list, editor and print.
-import * as S from "./store.js?v=1.27.1";
-import { createEditor, sanitize } from "./richtext.js?v=1.27.1";
+import * as S from "./store.js?v=1.27.2";
+import { createEditor, sanitize } from "./richtext.js?v=1.27.2";
 
 const COLL = "modules";
 const pad = n => String(n).padStart(2, "0");
@@ -116,6 +116,7 @@ export function initModules(ctx) {
           <div class="bi-actions">
             <button class="btn sm primary" data-open>Open</button>
             <button class="btn sm ghost" data-print>Print</button>
+            <button class="btn sm ghost" data-pdf title="Save as a PDF file">⬇ PDF</button>
             <button class="btn sm ghost" data-word>⬇ Word</button>
             ${canDuplicate(b) ? `<button class="btn sm ghost" data-dup title="Copy this module to another month or class">⧉ Duplicate</button>` : ""}
             ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
@@ -140,6 +141,7 @@ export function initModules(ctx) {
       const id = item.dataset.id, b = all.find(x => x.id === id);
       if (e.target.closest("[data-print]")) return printModule(b, id);
       if (e.target.closest("[data-word]")) return wordExport(b, id);
+      if (e.target.closest("[data-pdf]")) { st.pdfNext = true; return printModule(b, id); }
       if (e.target.closest("[data-dup]")) return duplicateFlow(COLL, id, b);
       if (e.target.closest("[data-assign]")) return assignFlow(COLL, id, b);
       if (e.target.closest("[data-del]")) {
@@ -282,8 +284,6 @@ export function initModules(ctx) {
     <div class="actionbar"><div class="ab-inner">
       <button class="btn ghost" id="mBackBtn">← Back</button>
       <div class="ab-right">
-        ${canDuplicate(d) ? `<button class="btn ghost" id="mDup" title="Copy this module to another month or class">⧉ Duplicate</button>` : ""}
-        <button class="btn ghost" id="mWord" title="Download as a Word file">⬇ Word</button>
         <button class="btn ghost" id="mPrint">🖨 Print</button>
         ${editable ? `<button class="btn primary" id="mSubmit">${d.status === "submitted" ? "Re-submit" : "Submit"}</button>` : ""}
       </div>
@@ -300,7 +300,7 @@ export function initModules(ctx) {
       const key = host.dataset.rich, path = `lessons.${lid}.${key}`;
       if (ms.editors[path]) return;
       const html = path in ms.dirty ? (typeof ms.dirty[path] === "function" ? ms.dirty[path]() : ms.dirty[path]) : (l[key] || "");
-      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.1").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
+      if (!editable) { host.classList.add("rte-ro"); host.innerHTML = `<div class="rte-body">${sanitize(html) || '<span class="muted">—</span>'}</div>`; import("./richtext.js?v=1.27.2").then(m => m.hydrateImages(host, id => S.getImage(ms.id, id))); return; }
       const sec = st.settings.moduleSections.find(x => x.key === key);
       const ed = createEditor(host, {
         html, placeholder: `Write or paste the ${sec ? sec.label : ""} here…`,
@@ -320,7 +320,7 @@ export function initModules(ctx) {
     if ($("#mDup")) $("#mDup").onclick = () => duplicateFlow(COLL, ms.id, ms.doc);
     $("#mBackBtn").onclick = async () => { await flush(); go("mlist"); };
     $("#mPrint").onclick = async () => { await flush(); printModule(ms.doc, ms.id); };
-    $("#mWord").onclick = async () => { await flush(); wordExport(ms.doc, ms.id); };
+
     const remember = () => sessionStorage.setItem("mopen_" + ms.id, JSON.stringify($$(".lesson.open").map(x => x.dataset.lid)));
     $("#mExpand").onclick = () => { $$(".lesson").forEach(x => { x.classList.add("open"); initEditors(x, editable); }); remember(); };
     $("#mCollapse").onclick = () => { $$(".lesson").forEach(x => x.classList.remove("open")); remember(); };
@@ -588,7 +588,7 @@ export function initModules(ctx) {
     if (!d) return;
     toast("Preparing Word file…");
     try {
-      const { buildModuleDocx } = await import("./docx.js?v=1.27.1");
+      const { buildModuleDocx } = await import("./docx.js?v=1.27.2");
       const blob = await buildModuleDocx(d, st.settings, imgId => S.getImage(id, imgId));
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);

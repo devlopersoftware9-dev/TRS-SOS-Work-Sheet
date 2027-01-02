@@ -1,8 +1,8 @@
 // Breakdown: for each class, subject and month the teacher fills the heads
 // set by the Super Admin (Settings > Breakdown; default Book and Project), then submits.
-import * as S from "./store.js?v=1.27.1";
-import { printedOn } from "./print.js?v=1.27.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.1";
+import * as S from "./store.js?v=1.27.2";
+import { printedOn } from "./print.js?v=1.27.2";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.2";
 
 const COLL = "breakdowns";
 const BUILTIN = ["book", "project"];
@@ -211,6 +211,7 @@ export function initBreakdowns(ctx) {
           <div class="bi-actions">
             <button class="btn sm primary" data-open>Open</button>
             <button class="btn sm ghost" data-print>Print</button>
+            <button class="btn sm ghost" data-pdf title="Save as a PDF file">⬇ PDF</button>
             <button class="btn sm ghost" data-year title="All months of this class and subject">📅 Year Report</button>
             ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
             ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
@@ -232,6 +233,7 @@ export function initBreakdowns(ctx) {
       const item = e.target.closest(".bitem"); if (!item) return;
       const id = item.dataset.id, b = all.find(x => x.id === id); if (!b) return;
       if (e.target.closest("[data-print]")) return printBreakdown(b);
+      if (e.target.closest("[data-pdf]")) { st.pdfNext = true; return printBreakdown(b); }
       if (e.target.closest("[data-year]")) {
         st.bdReport = { session: b.session, cls: b.cls, subject: b.subject, owner: b.ownerEmail || "" };
         return go("breport");

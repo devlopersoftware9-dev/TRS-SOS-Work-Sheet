@@ -1,12 +1,12 @@
-import * as S from "./store.js?v=1.27.1";
-import { APP_VERSION } from "./version.js?v=1.27.1";
-import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.27.1";
-import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.1";
-import { initModules } from "./module.js?v=1.27.1";
-import { initWorksheets } from "./ws.js?v=1.27.1";
-import { initBreakdowns } from "./breakdown.js?v=1.27.1";
-import { initVoice } from "./voice.js?v=1.27.1";
-import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.27.1";
+import * as S from "./store.js?v=1.27.2";
+import { APP_VERSION } from "./version.js?v=1.27.2";
+import { renderSheet, fitSheet, printedOn } from "./print.js?v=1.27.2";
+import { buildXlsx, downloadBlob } from "./xlsx.js?v=1.27.2";
+import { initModules } from "./module.js?v=1.27.2";
+import { initWorksheets } from "./ws.js?v=1.27.2";
+import { initBreakdowns } from "./breakdown.js?v=1.27.2";
+import { initVoice } from "./voice.js?v=1.27.2";
+import { SUPER_EMAIL, PERMISSIONS } from "./config.js?v=1.27.2";
 
 // ------------------------------------------------------------------ state
 const st = {
@@ -51,6 +51,16 @@ function toast(msg, type = "") {
 }
 function modal(html, onMount) {
   $("#modalCard").innerHTML = html;
+  // opened from a card's "PDF" button: the same preview, set up for saving a PDF
+  if (st.pdfNext) {
+    st.pdfNext = false;
+    const h = $("#modalCard .pv-head h3"), btn = $("#modalCard .pv-actions .btn.primary");
+    if (h && btn) {
+      h.firstChild.textContent = "Save as PDF ";
+      btn.textContent = "⬇ Save as PDF";
+      h.closest(".pv-head").insertAdjacentHTML("afterend", `<p class="hint pdf-hint">Choose the options above, then click <b>Save as PDF</b>. In the window that opens set <b>Destination</b> to <b>Save as PDF</b> (on a phone: <b>Save as PDF</b> / <b>Download PDF</b>) and click <b>Save</b>.</p>`);
+    }
+  }
   $("#modal").hidden = false;
   document.body.classList.add("no-scroll");
   onMount && onMount($("#modalCard"));
@@ -685,7 +695,6 @@ function renderEditor(keepScroll) {
     <div class="ab-inner">
       <button class="btn ghost" id="backBtn">← Back</button>
       <div class="ab-right">
-        ${canDuplicate(b) ? `<button class="btn ghost" id="dupBtn" title="Copy this SOS to another month or class">⧉ Duplicate</button>` : ""}
         <button class="btn ghost" id="previewBtn">🖨 Print</button>
         ${editable ? `<button class="btn primary" id="submitBtn">${b.status === "draft" ? "Submit" : "Re-submit"}</button>` : ""}
       </div>
@@ -918,6 +927,7 @@ function renderList() {
         <div class="bi-actions">
           <button class="btn sm primary" data-open>Open</button>
           <button class="btn sm ghost" data-print>Print</button>
+          <button class="btn sm ghost" data-pdf title="Save as a PDF file">⬇ PDF</button>
           ${canDuplicate(b) ? `<button class="btn sm ghost" data-dup title="Copy this SOS to another month or class">⧉ Duplicate</button>` : ""}
           ${canAssign() ? `<button class="btn sm ghost" data-assign title="Give to another user">⇄ Assign</button>` : ""}
           ${canDelete() ? `<button class="btn sm ghost danger-t" data-del>Delete</button>` : ""}
@@ -944,6 +954,7 @@ function renderList() {
     const b = all.find(x => x.id === id);
     if (e.target.closest("[data-print]")) return openPreview(b, id);
     if (e.target.closest("[data-dup]")) return duplicateFlow("sos", id, b);
+    if (e.target.closest("[data-pdf]")) { st.pdfNext = true; return openPreview(b, id); }
     if (e.target.closest("[data-assign]")) return assignFlow("sos", id, b);
     if (e.target.closest("[data-del]")) {
         if (!canDelete()) return;
